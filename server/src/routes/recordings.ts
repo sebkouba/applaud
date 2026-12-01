@@ -18,7 +18,7 @@ import {
 import { loadConfig } from "../config.js";
 import { z } from "zod";
 import { moveRecordingToPlaudTrash } from "../plaud/trash.js";
-import { renameSpeakerInFolder } from "../sync/speakers.js";
+import { renameSpeakerInFolder, sanitizeSpeakerName } from "../sync/speakers.js";
 import type { RecordingDetail } from "@applaud/shared";
 import { sanitizePlaudSummaryMarkdown } from "@applaud/shared";
 
@@ -166,8 +166,8 @@ recordingsRouter.post("/:id/purge", (req, res) => {
 });
 
 const RenameSpeakerSchema = z.object({
-  from: z.string().min(1),
-  to: z.string().min(1),
+  from: z.string().min(1).max(200),
+  to: z.string().min(1).max(1000),
 });
 
 recordingsRouter.post("/:id/speakers", (req, res) => {
@@ -197,7 +197,7 @@ recordingsRouter.post("/:id/speakers", (req, res) => {
     return;
   }
   const from = parsed.data.from.trim();
-  const to = parsed.data.to.trim();
+  const to = sanitizeSpeakerName(parsed.data.to);
   if (!to) {
     res.status(400).json({ error: "new name cannot be empty" });
     return;

@@ -722,6 +722,7 @@ function TranscriptCard({
                   <input
                     autoFocus
                     disabled={savingName}
+                    maxLength={80}
                     value={draftName}
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => setDraftName(e.target.value)}

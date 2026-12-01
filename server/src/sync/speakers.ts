@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeFileAtomic } from "../fs-atomic.js";
 import path from "node:path";
 import { flattenTranscript, type TranscriptSegment } from "../plaud/transcript.js";
 
@@ -8,6 +9,13 @@ export interface SpeakerMapFile {
   version: 1;
   /** Maps a Plaud-original speaker label to the local display name. */
   renames: Record<string, string>;
+}
+
+export const MAX_SPEAKER_NAME_LENGTH = 80;
+
+/** Collapse line breaks and runs of whitespace, then cap the length. */
+export function sanitizeSpeakerName(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_SPEAKER_NAME_LENGTH).trim();
 }
 
 export function speakersFilePath(folder: string): string {
@@ -43,7 +51,7 @@ export function saveSpeakerMap(folder: string, renames: Record<string, string>):
     cleaned[from] = to;
   }
   const payload: SpeakerMapFile = { version: 1, renames: cleaned };
-  writeFileSync(speakersFilePath(folder), JSON.stringify(payload, null, 2), { mode: 0o644 });
+  writeFileAtomic(speakersFilePath(folder), JSON.stringify(payload, null, 2), 0o600);
 }
 
 /** Resolve a displayed or mapped name back to the Plaud original_speaker key. */
@@ -179,9 +187,9 @@ export function applySpeakerMapToFolder(folder: string): string | null {
   if (!segments) return null;
   const mapped = applySpeakerMapToSegments(segments, map);
   const next = replaceSegments(data, mapped);
-  writeFileSync(jsonPath, JSON.stringify(next, null, 2));
+  writeFileAtomic(jsonPath, JSON.stringify(next, null, 2));
   const txt = flattenTranscript(mapped);
-  writeFileSync(txtPath, txt);
+  writeFileAtomic(txtPath, txt);
   mergeMapIntoMetadata(folder, map);
   return txt;
 }
@@ -189,13 +197,13 @@ export function applySpeakerMapToFolder(folder: string): string | null {
 export function mergeMapIntoMetadata(folder: string, map: Record<string, string>): void {
   const metaPath = path.join(folder, "metadata.json");
   if (!existsSync(metaPath)) {
-    writeFileSync(metaPath, JSON.stringify({ applaud_speaker_map: map }, null, 2));
+    writeFileAtomic(metaPath, JSON.stringify({ applaud_speaker_map: map }, null, 2));
     return;
   }
   try {
     const raw = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
     raw.applaud_speaker_map = map;
-    writeFileSync(metaPath, JSON.stringify(raw, null, 2));
+    writeFileAtomic(metaPath, JSON.stringify(raw, null, 2));
   } catch {
     /* leave metadata alone if it isn't JSON */
   }
@@ -227,9 +235,9 @@ export function renameSpeakerInFolder(folder: string, from: string, to: string):
 
   const mapped = applyExplicitRename(applySpeakerMapToSegments(segments, map), from, to);
   const next = replaceSegments(data, mapped);
-  writeFileSync(jsonPath, JSON.stringify(next, null, 2));
+  writeFileAtomic(jsonPath, JSON.stringify(next, null, 2));
   const transcriptText = flattenTranscript(mapped);
-  writeFileSync(txtPath, transcriptText);
+  writeFileAtomic(txtPath, transcriptText);
   mergeMapIntoMetadata(folder, map);
   return { map, transcriptText };
 }

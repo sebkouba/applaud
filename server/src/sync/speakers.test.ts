@@ -153,3 +153,22 @@ describe("applySpeakerMapToFolder", () => {
     expect(reverted.transcriptText).not.toContain("Sprecher 1:");
   });
 });
+
+describe("speaker name hygiene and file writes", () => {
+  it("collapses newlines and caps names at 80 characters", async () => {
+    const { sanitizeSpeakerName } = await import("./speakers.js");
+    expect(sanitizeSpeakerName("  Pat\nrick \r\n ")).toBe("Pat rick");
+    expect(sanitizeSpeakerName("x".repeat(200))).toHaveLength(80);
+  });
+
+  it("writes speakers.json with 0600 and leaves no temp files", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const p = await import("node:path");
+    const { saveSpeakerMap, speakersFilePath } = await import("./speakers.js");
+    const dir = fs.mkdtempSync(p.join(os.tmpdir(), "applaud-spk-"));
+    saveSpeakerMap(dir, { "Speaker 1": "Ada" });
+    expect(fs.statSync(speakersFilePath(dir)).mode & 0o777).toBe(0o600);
+    expect(fs.readdirSync(dir)).toEqual(["speakers.json"]);
+  });
+});
