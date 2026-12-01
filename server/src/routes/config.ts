@@ -38,6 +38,7 @@ const PatchSchema = z.object({
     })
     .optional(),
   importPlaudDeleted: z.boolean().optional(),
+  deleteCascadesToPlaud: z.boolean().optional(),
 });
 
 configRouter.post("/", (req, res) => {

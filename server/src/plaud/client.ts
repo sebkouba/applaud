@@ -87,7 +87,7 @@ export class PlaudApiError extends Error {
   }
 }
 
-type FetchInit = Omit<RequestInit, "headers"> & {
+export type FetchInit = Omit<RequestInit, "headers"> & {
   headers?: Record<string, string>;
   authOverride?: string;
 };

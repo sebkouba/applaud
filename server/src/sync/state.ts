@@ -1,4 +1,4 @@
-import { renameSync, existsSync, rmSync } from "node:fs";
+import { renameSync, existsSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import type { RecordingRow, PlaudRawRecording } from "@applaud/shared";
 import { getDb, rowToRecording, type RecordingDbRow } from "../db.js";
@@ -10,11 +10,14 @@ import { emit } from "./events.js";
 /** Soft-deleted recordings are purged from disk and DB after this delay. */
 export const SOFT_DELETE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-function mainListWhereSql(): string {
-  if (loadConfig().importPlaudDeleted) {
-    return "user_deleted_at IS NULL";
-  }
-  return "user_deleted_at IS NULL AND is_trash = 0";
+export type HiddenListFilter = "exclude" | "only" | "include";
+
+function mainListWhereSql(hidden: HiddenListFilter = "exclude"): string {
+  const parts = ["user_deleted_at IS NULL"];
+  if (!loadConfig().importPlaudDeleted) parts.push("is_trash = 0");
+  if (hidden === "exclude") parts.push("user_hidden_at IS NULL");
+  if (hidden === "only") parts.push("user_hidden_at IS NOT NULL");
+  return parts.join(" AND ");
 }
 
 /** Rows that still need cloud asset work (used by the poller). */
@@ -200,19 +203,26 @@ export function clearError(id: string): void {
 }
 
 export function listRecordingRows(
-  opts: { limit?: number; offset?: number; search?: string; includeInactive?: boolean } = {},
+  opts: {
+    limit?: number;
+    offset?: number;
+    search?: string;
+    includeInactive?: boolean;
+    hidden?: HiddenListFilter;
+  } = {},
 ): { total: number; totalBytes: number; items: RecordingRow[] } {
   const db = getDb();
   const limit = Math.min(opts.limit ?? 100, 500);
   const offset = Math.max(opts.offset ?? 0, 0);
   const search = opts.search?.trim();
   const activeOnly = !opts.includeInactive;
+  const hidden: HiddenListFilter = opts.hidden ?? "exclude";
 
   let aggRow: { c: number; b: number } | undefined;
   let rows: RecordingDbRow[];
   if (search) {
     const like = `%${search}%`;
-    const ml = mainListWhereSql();
+    const ml = mainListWhereSql(hidden);
     if (activeOnly) {
       aggRow = db
         .prepare<[string, string], { c: number; b: number }>(
@@ -237,7 +247,7 @@ export function listRecordingRows(
         .all(like, like, limit, offset);
     }
   } else if (activeOnly) {
-    const ml = mainListWhereSql();
+    const ml = mainListWhereSql(hidden);
     aggRow = db
       .prepare<[], { c: number; b: number }>(
         `SELECT COUNT(*) AS c, COALESCE(SUM(filesize_bytes), 0) AS b FROM recordings WHERE ${ml}`,
@@ -309,6 +319,67 @@ export function restoreRecording(id: string): void {
   getDb()
     .prepare("UPDATE recordings SET user_deleted_at = NULL, user_purge_at = NULL WHERE id = ?")
     .run(id);
+}
+
+function hiddenFlagPathFor(row: RecordingDbRow): string | null {
+  const cfg = loadConfig();
+  if (!cfg.recordingsDir || !row.folder) return null;
+  return path.join(cfg.recordingsDir, row.folder, "applaud-hidden");
+}
+
+function writeHiddenFlag(row: RecordingDbRow, hidden: boolean): void {
+  const flag = hiddenFlagPathFor(row);
+  if (!flag) return;
+  try {
+    if (hidden) {
+      if (!existsSync(path.dirname(flag))) return;
+      writeFileSync(flag, "1\n", { mode: 0o644 });
+    } else if (existsSync(flag)) {
+      unlinkSync(flag);
+    }
+  } catch (err) {
+    logger.warn({ err, id: row.id }, "failed to update applaud-hidden sidecar");
+  }
+}
+
+export function hideRecordings(ids: string[]): { updated: number } {
+  const now = Date.now();
+  const db = getDb();
+  const update = db.prepare(
+    "UPDATE recordings SET user_hidden_at = ? WHERE id = ? AND user_deleted_at IS NULL",
+  );
+  let updated = 0;
+  for (const id of ids) {
+    const row = db.prepare<[string], RecordingDbRow>("SELECT * FROM recordings WHERE id = ?").get(id);
+    if (!row || row.user_deleted_at != null) continue;
+    update.run(now, id);
+    writeHiddenFlag(row, true);
+    updated += 1;
+  }
+  return { updated };
+}
+
+export function unhideRecordings(ids: string[]): { updated: number } {
+  const db = getDb();
+  const update = db.prepare("UPDATE recordings SET user_hidden_at = NULL WHERE id = ?");
+  let updated = 0;
+  for (const id of ids) {
+    const row = db.prepare<[string], RecordingDbRow>("SELECT * FROM recordings WHERE id = ?").get(id);
+    if (!row) continue;
+    update.run(id);
+    writeHiddenFlag(row, false);
+    updated += 1;
+  }
+  return { updated };
+}
+
+/** Immediately remove the local folder and block the id so the poller will not re-download it. */
+export function permanentlyDeleteLocalRecording(id: string): "ok" | "not_found" | "disk_error" {
+  const row = getDb()
+    .prepare<[string], RecordingDbRow>("SELECT * FROM recordings WHERE id = ?")
+    .get(id);
+  if (!row) return "not_found";
+  return purgeOneSoftDeletedRow(row, Date.now()) ? "ok" : "disk_error";
 }
 
 /** @returns false if disk removal was required and failed (DB row kept). */

@@ -42,6 +42,7 @@ const baseConfig: AppConfig = {
   urtExp: null,
   plaudWorkspaceId: null,
   importPlaudDeleted: false,
+  deleteCascadesToPlaud: false,
 };
 
 describe("resolveRegionFromDomain", () => {

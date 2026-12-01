@@ -60,6 +60,8 @@ export interface RecordingsListQuery {
   search?: string;
   from?: number;
   to?: number;
+  /** Default list excludes hidden rows. */
+  hidden?: "exclude" | "only" | "include";
 }
 
 export interface RecordingsListResponse {
@@ -136,4 +138,22 @@ export interface RenameSpeakerResponse {
   transcriptText: string | null;
   speakers: Record<string, string>;
   error?: string;
+}
+
+export type HiddenFilter = "exclude" | "only" | "include";
+
+export interface BulkRecordingIdsRequest {
+  ids: string[];
+}
+
+export interface BulkRecordingItemResult {
+  id: string;
+  ok: boolean;
+  error?: string;
+  plaud?: { ok: boolean; method?: string; message?: string };
+}
+
+export interface BulkRecordingsResponse {
+  ok: boolean;
+  results: BulkRecordingItemResult[];
 }

@@ -57,6 +57,11 @@ export interface AppConfig {
    * When false, only non-trashed Plaud files are synced and the main list hides Plaud-trashed rows.
    */
   importPlaudDeleted: boolean;
+  /**
+   * When true, deleting a recording here also moves it to Plaud's trash.
+   * Default off. The cascade has not been live-verified against Plaud 4.0.
+   */
+  deleteCascadesToPlaud: boolean;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -78,4 +83,5 @@ export const DEFAULT_CONFIG: AppConfig = {
   bind: { host: "127.0.0.1", port: 44471 },
   lanToken: null,
   importPlaudDeleted: false,
+  deleteCascadesToPlaud: false,
 };

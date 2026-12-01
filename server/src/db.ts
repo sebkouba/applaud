@@ -166,6 +166,11 @@ function migrate(d: Database.Database): void {
   } catch {
     /* exists */
   }
+  try {
+    d.exec("ALTER TABLE recordings ADD COLUMN user_hidden_at INTEGER");
+  } catch {
+    /* exists */
+  }
 }
 
 function statusOf(row: RecordingDbRow): RecordingStatus {
@@ -201,6 +206,7 @@ interface RecordingDbRow {
   user_purge_at: number | null;
   plaud_is_summary: number;
   trash_asset_probe_at: number | null;
+  user_hidden_at: number | null;
 }
 
 export function rowToRecording(row: RecordingDbRow): RecordingRow {
@@ -227,6 +233,7 @@ export function rowToRecording(row: RecordingDbRow): RecordingRow {
     status: statusOf(row),
     userDeletedAt: row.user_deleted_at ?? null,
     userPurgeAt: row.user_purge_at ?? null,
+    userHiddenAt: row.user_hidden_at ?? null,
     plaudIsSummary: (row.plaud_is_summary ?? 0) === 1,
   };
 }

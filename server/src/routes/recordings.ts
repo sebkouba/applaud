@@ -11,9 +11,13 @@ import {
   restoreRecording,
   purgeSoftDeletedRecordingNow,
   markTranscriptDownloaded,
+  hideRecordings,
+  unhideRecordings,
+  permanentlyDeleteLocalRecording,
 } from "../sync/state.js";
 import { loadConfig } from "../config.js";
 import { z } from "zod";
+import { moveRecordingToPlaudTrash } from "../plaud/trash.js";
 import { renameSpeakerInFolder } from "../sync/speakers.js";
 import type { RecordingDetail } from "@applaud/shared";
 import { sanitizePlaudSummaryMarkdown } from "@applaud/shared";
@@ -35,8 +39,89 @@ recordingsRouter.get("/", (req, res) => {
   const limit = Number(req.query.limit ?? 100);
   const offset = Number(req.query.offset ?? 0);
   const search = typeof req.query.search === "string" ? req.query.search : undefined;
-  const result = listRecordingRows({ limit, offset, ...(search ? { search } : {}) });
+  const hiddenRaw = typeof req.query.hidden === "string" ? req.query.hidden : "exclude";
+  const hidden = hiddenRaw === "only" || hiddenRaw === "include" || hiddenRaw === "exclude" ? hiddenRaw : "exclude";
+  const result = listRecordingRows({ limit, offset, hidden, ...(search ? { search } : {}) });
   res.json(result);
+});
+
+const BulkIdsSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(500),
+});
+
+recordingsRouter.post("/bulk/hide", (req, res) => {
+  const parsed = BulkIdsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "ids[] is required" });
+    return;
+  }
+  const { updated } = hideRecordings(parsed.data.ids);
+  res.json({ ok: true, updated });
+});
+
+recordingsRouter.post("/bulk/unhide", (req, res) => {
+  const parsed = BulkIdsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "ids[] is required" });
+    return;
+  }
+  const { updated } = unhideRecordings(parsed.data.ids);
+  res.json({ ok: true, updated });
+});
+
+recordingsRouter.post("/bulk/delete", async (req, res) => {
+  const parsed = BulkIdsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "ids[] is required" });
+    return;
+  }
+  const cascade = loadConfig().deleteCascadesToPlaud === true;
+  const results: { id: string; ok: boolean; error?: string; plaud?: { ok: boolean; method?: string; message?: string } }[] = [];
+  for (const id of parsed.data.ids) {
+    const row = getRecordingById(id);
+    if (!row) {
+      results.push({ id, ok: false, error: "not found" });
+      continue;
+    }
+    if (cascade) {
+      const plaud = await moveRecordingToPlaudTrash(id);
+      if (!plaud.ok) {
+        results.push({
+          id,
+          ok: false,
+          error: `Plaud trash failed; local files were not deleted. ${plaud.message ?? ""}`.trim(),
+          plaud: { ok: false, method: plaud.method, message: plaud.message },
+        });
+        continue;
+      }
+      const local = permanentlyDeleteLocalRecording(id);
+      if (local === "disk_error") {
+        results.push({
+          id,
+          ok: false,
+          error: "Moved to Plaud trash, but the local folder could not be removed",
+          plaud: { ok: true, method: plaud.method, message: plaud.message },
+        });
+        continue;
+      }
+      results.push({
+        id,
+        ok: local === "ok",
+        ...(local !== "ok" ? { error: local } : {}),
+        plaud: { ok: true, method: plaud.method, message: plaud.message },
+      });
+      continue;
+    }
+    const local = permanentlyDeleteLocalRecording(id);
+    if (local === "not_found") {
+      results.push({ id, ok: false, error: "not found" });
+    } else if (local === "disk_error") {
+      results.push({ id, ok: false, error: "could not remove recording folder from disk" });
+    } else {
+      results.push({ id, ok: true });
+    }
+  }
+  res.json({ ok: results.every((r) => r.ok), results });
 });
 
 recordingsRouter.post("/:id/restore", (req, res) => {

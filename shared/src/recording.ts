@@ -62,6 +62,8 @@ export interface RecordingRow {
   userDeletedAt: number | null;
   /** When `userDeletedAt` is set, local files are removed and the id is blocklisted. */
   userPurgeAt: number | null;
+  /** Local hide: omitted from the default list until unhidden. Files stay on disk. */
+  userHiddenAt: number | null;
   /** Last-seen Plaud `is_summary` from list API (drives summary backfill). */
   plaudIsSummary: boolean;
 }

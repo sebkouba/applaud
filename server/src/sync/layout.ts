@@ -36,6 +36,7 @@ export interface RecordingPaths {
   summaryMdPath: string;
   metadataPath: string;
   speakersPath: string;
+  hiddenFlagPath: string;
 }
 
 export function recordingPaths(
@@ -51,6 +52,7 @@ export function recordingPaths(
     summaryMdPath: path.join(dir, "summary.md"),
     metadataPath: path.join(dir, "metadata.json"),
     speakersPath: path.join(dir, "speakers.json"),
+    hiddenFlagPath: path.join(dir, "applaud-hidden"),
   };
 }
 

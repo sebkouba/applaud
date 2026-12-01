@@ -26,6 +26,11 @@ import {
   purgeSoftDeletedRecordingNow,
   isSyncIgnoredId,
   SOFT_DELETE_RETENTION_MS,
+  hideRecordings,
+  unhideRecordings,
+  listRecordingRows,
+  findRecordingsNeedingAssets,
+  permanentlyDeleteLocalRecording,
 } from "./state.js";
 import { setupTestDb, teardownTestDb } from "../test/fixtures/db.js";
 
@@ -48,6 +53,7 @@ const baseConfig: AppConfig = {
   urtExp: null,
   plaudWorkspaceId: null,
   importPlaudDeleted: false,
+  deleteCascadesToPlaud: false,
 };
 
 function makePlaudItem(overrides: Partial<PlaudRawRecording> = {}): PlaudRawRecording {
@@ -253,5 +259,77 @@ describe("softDeleteRecording → purge flow", () => {
     expect(purgeSoftDeletedRecordingNow("abcdef0123456789")).toBe("ok");
     expect(fsMocks.rmSync).toHaveBeenCalledTimes(1);
     expect(isSyncIgnoredId("abcdef0123456789")).toBe(true);
+  });
+});
+
+describe("hide, unhide, and immediate local delete", () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = setupTestDb();
+    loadConfig.mockReset();
+    loadConfig.mockReturnValue(baseConfig);
+    fsMocks.renameSync.mockReset();
+    fsMocks.rmSync.mockReset();
+    fsMocks.rmSync.mockImplementation(() => undefined);
+    fsMocks.existsSync.mockReset();
+    fsMocks.existsSync.mockReturnValue(true);
+  });
+  afterEach(() => teardownTestDb(db));
+
+  it("hides a recording from the default list but keeps the row and folder", () => {
+    upsertFromPlaud(makePlaudItem());
+    expect(hideRecordings(["abcdef0123456789"]).updated).toBe(1);
+    const hidden = listRecordingRows({ hidden: "only" });
+    expect(hidden.total).toBe(1);
+    expect(hidden.items[0]?.userHiddenAt).toBeTypeOf("number");
+    expect(listRecordingRows().total).toBe(0);
+    expect(listRecordingRows({ hidden: "include" }).total).toBe(1);
+    expect(fsMocks.rmSync).not.toHaveBeenCalled();
+  });
+
+  it("does not unhide a recording when Plaud upserts it again", () => {
+    upsertFromPlaud(makePlaudItem());
+    hideRecordings(["abcdef0123456789"]);
+    upsertFromPlaud(makePlaudItem({ filename: "Standup", is_summary: true }));
+    expect(listRecordingRows().total).toBe(0);
+    const row = listRecordingRows({ hidden: "only" }).items[0];
+    expect(row?.userHiddenAt).toBeTruthy();
+    expect(row?.filename).toBe("Standup");
+  });
+
+  it("still queues hidden recordings for file sync", () => {
+    upsertFromPlaud(makePlaudItem());
+    hideRecordings(["abcdef0123456789"]);
+    const needy = findRecordingsNeedingAssets();
+    expect(needy.map((r) => r.id)).toContain("abcdef0123456789");
+  });
+
+  it("unhides a recording back into the default list", () => {
+    upsertFromPlaud(makePlaudItem());
+    hideRecordings(["abcdef0123456789"]);
+    expect(unhideRecordings(["abcdef0123456789"]).updated).toBe(1);
+    expect(listRecordingRows().items[0]?.userHiddenAt).toBeNull();
+  });
+
+  it("immediate delete removes the folder, blocklists the id, and drops the row", () => {
+    upsertFromPlaud(makePlaudItem());
+    expect(permanentlyDeleteLocalRecording("abcdef0123456789")).toBe("ok");
+    expect(fsMocks.rmSync).toHaveBeenCalledTimes(1);
+    const [folderAbs] = fsMocks.rmSync.mock.calls[0]!;
+    expect(String(folderAbs)).toContain("abcdef01");
+    expect(isSyncIgnoredId("abcdef0123456789")).toBe(true);
+    expect(listRecordingRows({ hidden: "include", includeInactive: true }).items).toHaveLength(0);
+    // Poller-equivalent: ignored ids are not re-inserted by tests of isSyncIgnoredId.
+  });
+
+  it("immediate delete returns disk_error and keeps the row when rmSync throws", () => {
+    upsertFromPlaud(makePlaudItem());
+    fsMocks.rmSync.mockImplementation(() => {
+      throw new Error("EACCES");
+    });
+    expect(permanentlyDeleteLocalRecording("abcdef0123456789")).toBe("disk_error");
+    expect(isSyncIgnoredId("abcdef0123456789")).toBe(false);
+    expect(listRecordingRows({ hidden: "include", includeInactive: true }).total).toBe(1);
   });
 });
