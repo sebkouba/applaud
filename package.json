@@ -20,9 +20,18 @@
     "clean": "pnpm -r clean && rm -rf node_modules"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^2.1.0",
-    "concurrently": "^9.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "concurrently": "^10.0.7",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0"
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "body-parser@<1.20.9": "^1.20.9",
+      "qs@<6.17.0": "^6.17.1",
+      "proxy-addr@<2.0.8": "^2.0.8",
+      "source-map-js@<1.2.2": "^1.2.2",
+      "postcss-selector-parser@<6.1.5": "^6.1.5"
+    }
   }
 }
