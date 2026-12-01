@@ -12,6 +12,7 @@ import { recordingsRouter } from "./routes/recordings.js";
 import { syncRouter } from "./routes/sync.js";
 import { mediaRouter } from "./routes/media.js";
 import { poller } from "./sync/poller.js";
+import { allowedHosts, parseExtraHosts, requestGuard } from "./security.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +87,15 @@ async function main(): Promise<void> {
   const cfg = loadConfig();
   const app = express();
   app.disable("x-powered-by");
+
+  const bindHost = process.env.APPLAUD_CONFIG_DIR ? "0.0.0.0" : cfg.bind.host;
+  const { port } = cfg.bind;
+  // Reject DNS-rebinding Host headers and cross-site writes before any route runs.
+  app.use(
+    requestGuard(
+      allowedHosts({ port, bindHost, extraHosts: parseExtraHosts(process.env.APPLAUD_ALLOWED_HOSTS) }),
+    ),
+  );
   app.use(express.json({ limit: "1mb" }));
 
   // API routes
@@ -120,8 +130,6 @@ async function main(): Promise<void> {
     });
   }
 
-  const bindHost = process.env.APPLAUD_CONFIG_DIR ? "0.0.0.0" : cfg.bind.host;
-  const { port } = cfg.bind;
   app.listen(port, bindHost, () => {
     const host = bindHost;
     const url = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;

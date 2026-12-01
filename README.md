@@ -208,6 +208,8 @@ docker run -d \
 
 Open `http://localhost:44471/setup` to configure. On first run, the setup wizard will ask you to paste your Plaud token manually (browser auto-detect doesn't work inside a container).
 
+Applaud only answers requests addressed to `127.0.0.1`, `localhost`, or its configured bind host. This blocks DNS-rebinding attacks from web pages. To reach it under another name (for example `host.docker.internal` from n8n, or a LAN hostname), list those hosts in `APPLAUD_ALLOWED_HOSTS`, comma-separated, e.g. `-e APPLAUD_ALLOWED_HOSTS=host.docker.internal,nas.lan:44471`.
+
 ## Running in the background
 
 Applaud is a foreground process. To keep it running without a terminal:
