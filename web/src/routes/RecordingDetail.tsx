@@ -214,13 +214,6 @@ export function RecordingDetailPage(): JSX.Element {
   const { recording: r, mediaBase } = q.data;
 
   const del = async (): Promise<void> => {
-    if (
-      !confirm(
-        "Move this recording to Trash? Local files stay until automatic purge (~7 days). You can restore from Trash until then. Nothing is deleted in Plaud.",
-      )
-    ) {
-      return;
-    }
     await api.deleteRecording(r.id);
     await qc.invalidateQueries({ queryKey: ["recordings"] });
     await qc.invalidateQueries({ queryKey: ["recordings-trash"] });
@@ -236,13 +229,6 @@ export function RecordingDetailPage(): JSX.Element {
   };
 
   const purgeNow = async (): Promise<void> => {
-    if (
-      !confirm(
-        "Permanently delete this recording now? Local files will be removed immediately and the Plaud id will be added to the sync blocklist (same as after the 7-day wait). This cannot be undone.",
-      )
-    ) {
-      return;
-    }
     await api.purgeRecordingFromTrash(r.id);
     await qc.invalidateQueries({ queryKey: ["recordings"] });
     await qc.invalidateQueries({ queryKey: ["recordings-trash"] });

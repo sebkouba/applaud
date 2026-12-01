@@ -195,20 +195,6 @@ export function Dashboard(): JSX.Element {
 
   const runDelete = async (): Promise<void> => {
     if (selectedInView.length === 0) return;
-    const n = selectedInView.length;
-    const names = items.filter((r) => selected.has(r.id)).map((r) => r.filename);
-    const preview = names.slice(0, 5).join("\n");
-    const extra = names.length > 5 ? `\n…and ${names.length - 5} more` : "";
-    const cascadeNote = cascade
-      ? "\n\nPlaud cascade is ON: each file will also be moved to Plaud's trash (recoverable there). This is not a permanent Plaud delete. The Plaud 4.0 fallback has not been live-verified on this install. If the Plaud call fails, the local copy is left in place."
-      : "\n\nPlaud cascade is OFF: files stay in your Plaud library. You can enable “Also delete in Plaud when deleting here” in Settings.";
-    const ok = confirm(
-      `Delete ${n} recording${n === 1 ? "" : "s"} from this computer?\n\n` +
-        `${preview}${extra}\n\n` +
-        "This permanently removes the local folder (audio and text). Applaud will not re-download these items. Existing vault notes are left alone.\n" +
-        cascadeNote,
-    );
-    if (!ok) return;
     setBusy("delete");
     setActionError(null);
     try {

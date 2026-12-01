@@ -31,15 +31,7 @@ export function Trash(): JSX.Element {
     await qc.invalidateQueries({ queryKey: ["recordings"] });
   };
 
-  const purgeNow = async (id: string, filename: string): Promise<void> => {
-    const label = filename.length > 120 ? `${filename.slice(0, 117)}…` : filename;
-    if (
-      !confirm(
-        `Permanently delete this recording now?\n\n${label}\n\nLocal files will be removed immediately and the Plaud id will be added to the sync blocklist (same as after the 7-day wait). This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
+  const purgeNow = async (id: string): Promise<void> => {
     await api.purgeRecordingFromTrash(id);
     await qc.invalidateQueries({ queryKey: ["recordings-trash"] });
     await qc.invalidateQueries({ queryKey: ["recordings"] });
@@ -127,7 +119,7 @@ export function Trash(): JSX.Element {
                 <button
                   type="button"
                   className="px-4 py-2 text-sm rounded-lg border border-error/30 text-error font-semibold hover:bg-error/10 transition-colors"
-                  onClick={() => void purgeNow(r.id, r.filename)}
+                  onClick={() => void purgeNow(r.id)}
                 >
                   Delete permanently
                 </button>
