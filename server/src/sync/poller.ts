@@ -10,6 +10,7 @@ import {
   fetchTranscriptFromContentList,
 } from "../plaud/transcript.js";
 import { getFileDetail } from "../plaud/detail.js";
+import { clearV4ListCache } from "../plaud/v4.js";
 import { PlaudAuthError } from "../plaud/client.js";
 import { ensureFreshWorkspaceToken } from "../plaud/first-party.js";
 import {
@@ -30,6 +31,7 @@ import {
   PLAUD_TRASH_ASSET_PROBE_MANUAL_SYNC_LIMIT,
   clearError,
   resetPlaudTrashAssetProbeTimestamps,
+  setPlaudContentFlags,
 } from "./state.js";
 import { ensureRecordingFolder } from "./layout.js";
 import { fireWebhookForRecording } from "../webhook/post.js";
@@ -169,6 +171,7 @@ class Poller {
     purgeExpiredSoftDeletes();
 
     const listTrashMode = cfg.importPlaudDeleted ? 2 : 0;
+    clearV4ListCache();
 
     // Phase 1 — Discovery: walk Plaud's recording list and upsert metadata for
     // any new rows. Upsert is a no-op for rows we already have. No fetching
@@ -261,6 +264,10 @@ class Poller {
         try {
           const detail = await getFileDetail(row.id);
           writeFileSync(paths.metadataPath, JSON.stringify(detail, null, 2));
+          if (detail.is_summary || detail.summary_pending) {
+            setPlaudContentFlags(row.id, { isSummary: true });
+            row.plaudIsSummary = true;
+          }
         } catch (err) {
           logger.warn({ err, id: row.id }, "file detail fetch failed (non-fatal)");
         }
@@ -306,7 +313,8 @@ class Poller {
     const paths = ensureRecordingFolder(cfg.recordingsDir, row.folder);
 
     const needTranscript = !row.transcriptDownloadedAt;
-    const needSummary = !row.summaryDownloadedAt && row.plaudIsSummary;
+    // v4 listings do not include is_summary; grab a summary whenever one is present.
+    const needSummary = !row.summaryDownloadedAt;
     let wroteTranscript = false;
     let wroteSummary = false;
 
@@ -346,6 +354,10 @@ class Poller {
         "trying content_list fallback",
       );
       const detail = await getFileDetail(row.id);
+      if (detail.is_summary || detail.summary_pending) {
+        setPlaudContentFlags(row.id, { isSummary: true });
+        row.plaudIsSummary = true;
+      }
       if (detail.content_list && detail.content_list.length > 0) {
         const { segments, summaryMd } = await fetchTranscriptFromContentList(detail.content_list);
         if (stillNeedTranscript && segments.length > 0) {

@@ -50,7 +50,11 @@ export function SyncStatusBadge(): JSX.Element {
     );
   }
   if (s.lastError) {
-    return <span className="pill bg-error/15 text-error">error</span>;
+    return (
+      <span className="pill bg-error/15 text-error" title={s.lastError}>
+        error
+      </span>
+    );
   }
   return (
     <span className="pill border border-outline-variant/40 bg-surface-container-low text-on-surface-variant">

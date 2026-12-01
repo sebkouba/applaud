@@ -1,4 +1,5 @@
 import { plaudJson } from "./client.js";
+import { getFileDetailV4, isPlaudV4Migrated } from "./v4.js";
 
 export interface ContentListItem {
   data_id: string;
@@ -37,7 +38,22 @@ export interface FileDetailResponse {
   data: FileDetailData;
 }
 
-export async function getFileDetail(id: string): Promise<FileDetailData> {
-  const res = await plaudJson<FileDetailResponse>(`/file/detail/${id}`);
-  return res.data;
+export async function getFileDetail(id: string): Promise<FileDetailData & {
+  is_trans?: boolean;
+  is_summary?: boolean;
+  summary_pending?: boolean;
+}> {
+  try {
+    const res = await plaudJson<FileDetailResponse>(`/file/detail/${id}`);
+    if (isPlaudV4Migrated(res.status, res.msg)) {
+      return getFileDetailV4(id);
+    }
+    return res.data;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/migrated to 4\.0|-1800907/.test(msg)) {
+      return getFileDetailV4(id);
+    }
+    throw err;
+  }
 }

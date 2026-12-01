@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { plaudJson } from "./client.js";
+import { getFileDetailV4, isPlaudV4Migrated, toFileId } from "./v4.js";
 import { gunzipSync } from "node:zlib";
 import type { ContentListItem } from "./detail.js";
 
@@ -55,10 +56,38 @@ export interface TranssummResponse {
 }
 
 export async function getTranscriptAndSummary(id: string): Promise<TranssummResponse> {
-  return plaudJson<TranssummResponse>(`/ai/transsumm/${id}`, {
-    method: "POST",
-    body: "{}",
-  });
+  try {
+    const resp = await plaudJson<TranssummResponse>(`/ai/transsumm/${toFileId(id)}`, {
+      method: "POST",
+      body: "{}",
+    });
+    if (!isPlaudV4Migrated(resp.status, resp.msg)) return resp;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/migrated to 4\.0|-1800907/.test(msg)) {
+      // Continue to the 4.0 detail objects; the transsumm route may be gone.
+    }
+  }
+  return getTranscriptAndSummaryV4(id);
+}
+
+async function getTranscriptAndSummaryV4(id: string): Promise<TranssummResponse> {
+  const detail = await getFileDetailV4(id);
+  const empty: TranssummResponse = {
+    status: 0,
+    msg: "success",
+    data_result: null,
+    data_result_summ: null,
+    data_result_summ_mul: null,
+    outline_result: null,
+  };
+  if (!detail.content_list || detail.content_list.length === 0) return empty;
+  const { segments, summaryMd } = await fetchTranscriptFromContentList(detail.content_list);
+  return {
+    ...empty,
+    data_result: segments.length > 0 ? segments : null,
+    data_result_summ: summaryMd,
+  };
 }
 
 export function flattenTranscript(segments: TranscriptSegment[] | null): string {
@@ -108,9 +137,20 @@ export async function fetchTranscriptFromContentList(
       } catch {
         text = buf.toString("utf8");
       }
-      const parsed = JSON.parse(text) as TranscriptSegment[] | Record<string, TranscriptSegment>;
-      const arr = Array.isArray(parsed) ? parsed : Object.values(parsed);
-      segments = arr as TranscriptSegment[];
+      const parsed = JSON.parse(text) as
+        | TranscriptSegment[]
+        | { trans_result?: TranscriptSegment[]; segments?: TranscriptSegment[]; data_result?: TranscriptSegment[] };
+      if (Array.isArray(parsed)) {
+        segments = parsed;
+      } else if (Array.isArray(parsed.trans_result)) {
+        segments = parsed.trans_result;
+      } else if (Array.isArray(parsed.segments)) {
+        segments = parsed.segments;
+      } else if (Array.isArray(parsed.data_result)) {
+        segments = parsed.data_result;
+      } else {
+        segments = [];
+      }
     }
   }
 

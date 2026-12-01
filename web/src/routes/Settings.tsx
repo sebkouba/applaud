@@ -135,6 +135,9 @@ export function Settings(): JSX.Element {
               <span className="font-label text-xs font-bold tracking-widest uppercase text-secondary">
                 {isHealthy ? "All systems operational" : s?.authRequired ? "Auth required" : "Error detected"}
               </span>
+              {s?.lastError ? (
+                <p className="text-sm text-error max-w-prose">{s.lastError}</p>
+              ) : null}
             </div>
             <div>
               <h2 className="text-3xl font-bold tracking-tight text-on-surface">Sync Status</h2>

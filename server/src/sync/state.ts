@@ -68,7 +68,8 @@ export function upsertFromPlaud(item: PlaudRawRecording): RecordingRow {
       renameRecordingFolder(existing, item.filename);
     }
     const trashVal = item.is_trash ? 1 : 0;
-    const summVal = item.is_summary ? 1 : 0;
+    // v4 listings never include is_summary; do not clear a flag learned from file detail.
+    const summVal = item.is_summary || existing.plaud_is_summary ? 1 : 0;
     if (existing.is_trash !== trashVal || existing.plaud_is_summary !== summVal) {
       db.prepare("UPDATE recordings SET is_trash = ?, plaud_is_summary = ? WHERE id = ?").run(trashVal, summVal, item.id);
     }
@@ -168,6 +169,13 @@ export function markTranscriptDownloaded(id: string, transcriptText?: string): v
       "UPDATE recordings SET transcript_downloaded_at = ?, transcript_text = ?, last_error = NULL WHERE id = ?",
     )
     .run(now, transcriptText ?? null, id);
+}
+
+export function setPlaudContentFlags(id: string, flags: { isSummary?: boolean }): void {
+  if (flags.isSummary === undefined) return;
+  getDb()
+    .prepare("UPDATE recordings SET plaud_is_summary = ? WHERE id = ?")
+    .run(flags.isSummary ? 1 : 0, id);
 }
 
 export function markSummaryDownloaded(id: string): void {

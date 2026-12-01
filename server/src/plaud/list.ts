@@ -1,5 +1,6 @@
 import type { PlaudListResponse } from "@applaud/shared";
 import { plaudJson } from "./client.js";
+import { isPlaudV4Migrated, listRecordingsV4 } from "./v4.js";
 
 export interface ListOptions {
   skip?: number;
@@ -9,9 +10,19 @@ export interface ListOptions {
   isTrash?: 0 | 1 | 2;
 }
 
+let useV4: boolean | null = null;
+
 export async function listRecordings(
   opts: ListOptions = {},
 ): Promise<PlaudListResponse> {
+  if (useV4) {
+    return listRecordingsV4({
+      skip: opts.skip,
+      limit: opts.limit,
+      isTrash: opts.isTrash,
+    });
+  }
+
   const skip = opts.skip ?? 0;
   const limit = opts.limit ?? 50;
   const sortBy = opts.sortBy ?? "start_time";
@@ -24,7 +35,13 @@ export async function listRecordings(
     sort_by: sortBy,
     is_desc: String(isDesc),
   });
-  return plaudJson<PlaudListResponse>(`/file/simple/web?${q.toString()}`);
+  const page = await plaudJson<PlaudListResponse>(`/file/simple/web?${q.toString()}`);
+  if (isPlaudV4Migrated(page.status, page.msg)) {
+    useV4 = true;
+    return listRecordingsV4({ skip: opts.skip, limit: opts.limit, isTrash: opts.isTrash });
+  }
+  useV4 = false;
+  return page;
 }
 
 export async function listAll(pageSize = 50): Promise<PlaudListResponse["data_file_list"]> {
@@ -33,6 +50,9 @@ export async function listAll(pageSize = 50): Promise<PlaudListResponse["data_fi
   // Hard cap to avoid infinite loops if the API misbehaves.
   for (let i = 0; i < 200; i++) {
     const page = await listRecordings({ skip, limit: pageSize });
+    if (page.status !== 0) {
+      throw new Error(`Plaud list returned status=${page.status} msg=${page.msg}`);
+    }
     if (!page.data_file_list || page.data_file_list.length === 0) break;
     out.push(...page.data_file_list);
     if (page.data_file_list.length < pageSize) break;

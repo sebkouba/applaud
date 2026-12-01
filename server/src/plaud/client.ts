@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { logger } from "../logger.js";
 import { loadConfig, updateConfig } from "../config.js";
 
@@ -106,10 +107,20 @@ const USER_AGENT =
 export async function plaudFetch(pathOrUrl: string, init: FetchInit = {}): Promise<Response> {
   const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${getPlaudApiBase()}${pathOrUrl}`;
   const token = init.authOverride ?? getToken();
+  const cfg = loadConfig();
   const headers: Record<string, string> = {
     accept: "application/json",
     "user-agent": USER_AGENT,
     authorization: `Bearer ${token}`,
+    origin: "https://web.plaud.ai",
+    referer: "https://web.plaud.ai/",
+    "app-platform": "web",
+    "edit-from": "web",
+    "x-timezone-iana": Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin",
+    "x-request-id": randomUUID(),
+    ...(cfg.plaudWorkspaceId
+      ? { "x-scope-type": "workspace", "x-scope-id": cfg.plaudWorkspaceId }
+      : {}),
     ...init.headers,
   };
   // Default JSON content type for methods that likely send a body.
