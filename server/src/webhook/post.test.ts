@@ -5,6 +5,11 @@ import { fireRaw } from "./post.js";
 import { setupTestDb, teardownTestDb } from "../test/fixtures/db.js";
 import { installFetchMock, type FetchMock } from "../test/fixtures/fetch.js";
 
+// Webhook targets are resolved before sending; pretend every host is public.
+vi.mock("node:dns/promises", () => ({
+  lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+}));
+
 const samplePayload: WebhookPayload = {
   event: "audio_ready",
   recording: {

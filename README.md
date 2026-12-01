@@ -85,6 +85,8 @@ Each recording gets its own folder under your chosen recordings directory:
 
 ## Webhook payload
 
+Webhooks are only sent to public addresses: URLs that resolve to loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7), or link-local addresses are refused, and redirects are not followed. To post to a service on your own machine or LAN (for example a local n8n), start Applaud with `APPLAUD_WEBHOOK_ALLOW_PRIVATE=1`.
+
 ```json
 {
   "event": "audio_ready | transcript_ready",

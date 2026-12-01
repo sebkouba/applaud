@@ -104,14 +104,11 @@ export function Settings(): JSX.Element {
     setTestResult(null);
     try {
       const r = await api.testWebhook(webhookUrl.trim());
-      const snippet = r.bodySnippet?.slice(0, 400).trim();
-      let message: string;
-      if (r.error) {
-        message = snippet ? `${r.error} — ${snippet}` : r.error;
-      } else {
-        message = `HTTP ${r.statusCode ?? "?"}`;
-        if (snippet) message += ` — ${snippet}`;
-      }
+      const message = r.error
+        ? r.statusCode
+          ? `HTTP ${r.statusCode} — ${r.error}`
+          : r.error
+        : `HTTP ${r.statusCode ?? "?"}`;
       setTestResult({ ok: r.ok, message });
     } catch (err) {
       setTestResult({ ok: false, message: err instanceof Error ? err.message : String(err) });

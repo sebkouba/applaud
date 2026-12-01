@@ -6,6 +6,7 @@ import { loadConfig } from "../config.js";
 import { getDb } from "../db.js";
 import { logger } from "../logger.js";
 import { signPayload } from "./sign.js";
+import { checkWebhookTarget } from "./target.js";
 
 const BACKOFF_MS = [5_000, 30_000, 120_000];
 
@@ -99,6 +100,12 @@ export async function fireRaw(
   event: WebhookEvent,
   secret?: string,
 ): Promise<boolean> {
+  const target = await checkWebhookTarget(url);
+  if (!target.ok) {
+    logAttempt(recordingId, event, url, null, null, 0, target.error);
+    logger.warn({ url, reason: target.error }, "webhook target rejected");
+    return false;
+  }
   const body = JSON.stringify(payload);
   const signature = secret ? signPayload(secret, body) : null;
   for (let attempt = 0; attempt < BACKOFF_MS.length; attempt++) {
@@ -113,10 +120,12 @@ export async function fireRaw(
           ...(signature ? { "x-applaud-signature": signature } : {}),
         },
         body,
+        // A redirect could point at a local address we just refused.
+        redirect: "manual",
       });
-      const text = (await res.text().catch(() => "")).slice(0, 500);
+      await res.body?.cancel().catch(() => undefined);
       const ok = res.status >= 200 && res.status < 300;
-      logAttempt(recordingId, event, url, res.status, text, Date.now() - started, ok ? null : `HTTP ${res.status}`);
+      logAttempt(recordingId, event, url, res.status, null, Date.now() - started, ok ? null : `HTTP ${res.status}`);
       if (ok) return true;
       if (attempt < BACKOFF_MS.length - 1) {
         await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
@@ -183,8 +192,10 @@ function buildTestPayload(): WebhookPayload & { test: true } {
 /** Test a webhook URL without retries, for UI validation. */
 export async function testWebhook(
   url: string,
-): Promise<{ ok: boolean; statusCode?: number; bodySnippet?: string; error?: string; durationMs: number }> {
+): Promise<{ ok: boolean; statusCode?: number; error?: string; durationMs: number }> {
   const started = Date.now();
+  const target = await checkWebhookTarget(url);
+  if (!target.ok) return { ok: false, error: target.error, durationMs: Date.now() - started };
   const body = JSON.stringify(buildTestPayload());
   const cfg = loadConfig();
   const secret = cfg.webhook?.secret;
@@ -200,12 +211,16 @@ export async function testWebhook(
         ...(signature ? { "x-applaud-signature": signature } : {}),
       },
       body,
+      redirect: "manual",
     });
-    const text = (await res.text().catch(() => "")).slice(0, 500);
+    // Never echo the response body: it would turn this into a way to read
+    // whatever the URL serves.
+    await res.body?.cancel().catch(() => undefined);
+    const redirected = res.status >= 300 && res.status < 400;
     return {
       ok: res.status >= 200 && res.status < 300,
       statusCode: res.status,
-      bodySnippet: text,
+      ...(redirected ? { error: "webhook URL redirected; redirects are not followed" } : {}),
       durationMs: Date.now() - started,
     };
   } catch (err) {

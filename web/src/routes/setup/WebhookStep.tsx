@@ -13,7 +13,6 @@ export function WebhookStep({
   const [testResult, setTestResult] = useState<null | {
     ok: boolean;
     statusCode?: number;
-    bodySnippet?: string;
     error?: string;
   }>(null);
 
@@ -101,8 +100,8 @@ export function WebhookStep({
             </p>
             <p className={`text-xs ${testResult.ok ? "text-secondary/70" : "text-error/70"}`}>
               {testResult.ok
-                ? `HTTP ${testResult.statusCode ?? "?"} OK${testResult.bodySnippet ? ` — ${testResult.bodySnippet.slice(0, 100)}` : ""}`
-                : testResult.statusCode ? `HTTP ${testResult.statusCode}` : testResult.error}
+                ? `HTTP ${testResult.statusCode ?? "?"} OK`
+                : [testResult.statusCode ? `HTTP ${testResult.statusCode}` : null, testResult.error].filter(Boolean).join(" — ")}
             </p>
           </div>
         </div>

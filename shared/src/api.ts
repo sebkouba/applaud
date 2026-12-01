@@ -106,7 +106,6 @@ export interface WebhookTestRequest {
 export interface WebhookTestResponse {
   ok: boolean;
   statusCode?: number;
-  bodySnippet?: string;
   error?: string;
   durationMs: number;
 }
