@@ -82,14 +82,14 @@ export function lookupMappedSpeaker(
   const original = (originalSpeaker || speaker).trim();
   if (map[original]) return map[original];
   if (map[speaker]) return map[speaker];
-  return speaker;
+  // No mapping: restore the Plaud original so a rename-back is not sticky.
+  return original || speaker;
 }
 
 export function applySpeakerMapToSegments(
   segments: TranscriptSegment[],
   map: Record<string, string>,
 ): TranscriptSegment[] {
-  if (Object.keys(map).length === 0) return segments;
   return segments.map((s) => {
     const mapped = lookupMappedSpeaker(map, s.speaker, s.original_speaker);
     return mapped === s.speaker ? s : { ...s, speaker: mapped };
@@ -122,7 +122,7 @@ export function applySpeakerMapToFolder(folder: string): string | null {
   const jsonPath = path.join(folder, "transcript.json");
   const txtPath = path.join(folder, "transcript.txt");
   const map = loadSpeakerMap(folder);
-  if (Object.keys(map).length === 0) {
+  if (!existsSync(jsonPath)) {
     if (!existsSync(txtPath)) return null;
     try {
       return readFileSync(txtPath, "utf8");
@@ -130,7 +130,6 @@ export function applySpeakerMapToFolder(folder: string): string | null {
       return null;
     }
   }
-  if (!existsSync(jsonPath)) return null;
   let data: unknown;
   try {
     data = JSON.parse(readFileSync(jsonPath, "utf8"));

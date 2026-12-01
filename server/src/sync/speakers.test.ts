@@ -84,4 +84,23 @@ describe("applySpeakerMapToFolder", () => {
     const again = JSON.parse(readFileSync(path.join(dir, "transcript.json"), "utf8")) as typeof plaud;
     expect(again.data_result[0]?.speaker).toBe("Ada");
   });
+
+  it("restores the original label when the speaker is renamed back", () => {
+    const dir = tempDir();
+    const plaud = {
+      status: 0,
+      data_result: [seg("Speaker 1", "Speaker 1", "Hello there.")],
+    };
+    writeFileSync(path.join(dir, "transcript.json"), JSON.stringify(plaud, null, 2));
+    writeFileSync(path.join(dir, "transcript.txt"), "[00:00] Speaker 1: Hello there.");
+
+    renameSpeakerInFolder(dir, "Speaker 1", "Ada");
+    const reverted = renameSpeakerInFolder(dir, "Ada", "Speaker 1");
+    expect(reverted.map).toEqual({});
+    expect(reverted.transcriptText).toContain("Speaker 1:");
+    expect(reverted.transcriptText).not.toContain("Ada:");
+    const saved = JSON.parse(readFileSync(path.join(dir, "transcript.json"), "utf8")) as typeof plaud;
+    expect(saved.data_result[0]?.speaker).toBe("Speaker 1");
+    expect(saved.data_result[0]?.original_speaker).toBe("Speaker 1");
+  });
 });
