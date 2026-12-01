@@ -133,11 +133,12 @@ describe("upsertFromPlaud", () => {
     expect(row?.filename).toBe("Stand|up");
   });
 
-  it("flips is_trash and plaud_is_summary on subsequent upsert", () => {
+  it("flips is_trash but keeps plaud_is_summary once it has been set", () => {
     upsertFromPlaud(makePlaudItem({ is_trash: false, is_summary: true }));
     const after = upsertFromPlaud(makePlaudItem({ is_trash: true, is_summary: false }));
     expect(after.isTrash).toBe(true);
-    expect(after.plaudIsSummary).toBe(false);
+    // v4 listings omit is_summary; a later upsert must not clear a flag learned earlier.
+    expect(after.plaudIsSummary).toBe(true);
   });
 
   it("does not call renameSync when the on-disk folder is missing (existsSync false)", () => {
