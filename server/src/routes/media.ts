@@ -36,9 +36,11 @@ export function isServablePath(rel: string): boolean {
   return SERVABLE_FILES.has(file);
 }
 
-function resolveSafe(base: string, rel: string): string | null {
-  // Normalize out any traversal attempts before joining.
-  const decoded = decodeURIComponent(rel);
+export function resolveSafe(base: string, rel: string): string | null {
+  // Express has already percent-decoded the route param once (and answers 400
+  // for malformed escapes). Decoding again would turn a literal "%" in a
+  // recording title into a 500 or a different path.
+  const decoded = rel;
   if (decoded.includes("\0")) return null;
   if (!isServablePath(decoded)) return null;
   const joined = path.join(base, decoded);
