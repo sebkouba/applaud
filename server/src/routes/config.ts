@@ -13,6 +13,7 @@ import { testWebhook } from "../webhook/post.js";
 import { poller } from "../sync/poller.js";
 import { clearSyncIgnore } from "../sync/state.js";
 import { redactConfig, mergeWebhookSecret } from "./config-helpers.js";
+import { checkRecordingsDir } from "../recordings-dir.js";
 
 export const configRouter = Router();
 
@@ -31,12 +32,8 @@ const PatchSchema = z.object({
     .nullable()
     .optional(),
   pollIntervalMinutes: z.number().int().min(1).max(120).optional(),
-  bind: z
-    .object({
-      host: z.string(),
-      port: z.number().int().min(1).max(65535),
-    })
-    .optional(),
+  // `bind` is deliberately not accepted here: changing where the server
+  // listens is a settings.json-only decision.
   importPlaudDeleted: z.boolean().optional(),
   deleteCascadesToPlaud: z.boolean().optional(),
 });
@@ -48,6 +45,14 @@ configRouter.post("/", (req, res) => {
     return;
   }
   const patch = parsed.data;
+  if (patch.recordingsDir !== undefined) {
+    const dir = checkRecordingsDir(patch.recordingsDir);
+    if (!dir.ok) {
+      res.status(400).json({ error: dir.error });
+      return;
+    }
+    patch.recordingsDir = dir.absolutePath;
+  }
   const prev = loadConfig();
   const prevImportPlaudDeleted = prev.importPlaudDeleted;
   const mergedSecret = patch.webhook
@@ -91,6 +96,11 @@ configRouter.post("/validate-recordings-dir", (req, res) => {
     return;
   }
   const p = path.resolve(parsed.data.path);
+  const allowed = checkRecordingsDir(p);
+  if (!allowed.ok) {
+    res.json({ ok: false, absolutePath: p, error: allowed.error });
+    return;
+  }
   try {
     const exists = existsSync(p);
     if (!exists) {

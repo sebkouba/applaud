@@ -15,10 +15,32 @@ const CONTENT_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+// Only the files Applaud itself writes are served. Anything else in the
+// recordings dir (speakers.json, stray files, nested dirs) stays private.
+export const SERVABLE_FILES = new Set([
+  "audio.ogg",
+  "audio.mp3",
+  "audio.m4a",
+  "audio.wav",
+  "transcript.json",
+  "transcript.txt",
+  "summary.md",
+  "metadata.json",
+]);
+
+export function isServablePath(rel: string): boolean {
+  const parts = rel.split("/");
+  if (parts.length !== 2) return false;
+  const [folder, file] = parts as [string, string];
+  if (!folder || folder.startsWith(".") || folder.includes("\\")) return false;
+  return SERVABLE_FILES.has(file);
+}
+
 function resolveSafe(base: string, rel: string): string | null {
   // Normalize out any traversal attempts before joining.
   const decoded = decodeURIComponent(rel);
   if (decoded.includes("\0")) return null;
+  if (!isServablePath(decoded)) return null;
   const joined = path.join(base, decoded);
   const normalized = path.normalize(joined);
   let resolvedBase: string;
