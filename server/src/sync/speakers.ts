@@ -46,20 +46,43 @@ export function saveSpeakerMap(folder: string, renames: Record<string, string>):
   writeFileSync(speakersFilePath(folder), JSON.stringify(payload, null, 2), { mode: 0o644 });
 }
 
+/** Resolve a displayed or mapped name back to the Plaud original_speaker key. */
+export function resolveSpeakerKey(
+  existing: Record<string, string>,
+  from: string,
+  segments?: TranscriptSegment[],
+): string {
+  const src = from.trim();
+  if (!src) return src;
+  if (existing[src]) return src;
+  for (const [original, current] of Object.entries(existing)) {
+    if (current === src) return original;
+  }
+  if (segments) {
+    const hit = segments.find(
+      (s) => s.speaker === src || (s.original_speaker || "").trim() === src,
+    );
+    if (hit) return (hit.original_speaker || hit.speaker || src).trim();
+  }
+  return src;
+}
+
 /** Record a rename, chaining through previous local names back to the Plaud original. */
 export function recordSpeakerRename(
   existing: Record<string, string>,
   from: string,
   to: string,
+  originalKey?: string,
 ): Record<string, string> {
   const src = from.trim();
   const dest = to.trim();
+  const key = (originalKey || src).trim();
   const next = { ...existing };
   if (!src || !dest) return next;
 
   let found = false;
   for (const [original, current] of Object.entries(next)) {
-    if (original === src || current === src) {
+    if (original === src || original === key || current === src) {
       if (dest === original) {
         delete next[original];
       } else {
@@ -68,8 +91,8 @@ export function recordSpeakerRename(
       found = true;
     }
   }
-  if (!found) {
-    if (src !== dest) next[src] = dest;
+  if (!found && dest !== key && src !== dest) {
+    next[key] = dest;
   }
   return next;
 }
@@ -79,11 +102,27 @@ export function lookupMappedSpeaker(
   speaker: string,
   originalSpeaker?: string,
 ): string {
+  const current = speaker.trim();
   const original = (originalSpeaker || speaker).trim();
-  if (map[original]) return map[original];
-  if (map[speaker]) return map[speaker];
-  // No mapping: restore the Plaud original so a rename-back is not sticky.
-  return original || speaker;
+  if (original && map[original]) return map[original];
+  if (current && map[current]) return map[current];
+  // Unmapped speakers keep their current display name (what Plaud showed,
+  // or a prior rename). Never fall back to original_speaker — that would
+  // rewrite a Plaud-provided name like "Sebastian" to "Sprecher 1" when
+  // some other speaker is renamed.
+  return current || original;
+}
+
+/** Apply an explicit from→to rename after the map, so a revert still sticks. */
+export function applyExplicitRename(
+  segments: TranscriptSegment[],
+  from: string,
+  to: string,
+): TranscriptSegment[] {
+  const src = from.trim();
+  const dest = to.trim();
+  if (!src || !dest || src === dest) return segments;
+  return segments.map((s) => (s.speaker === src ? { ...s, speaker: dest } : s));
 }
 
 export function applySpeakerMapToSegments(
@@ -163,8 +202,34 @@ export function mergeMapIntoMetadata(folder: string, map: Record<string, string>
 }
 
 export function renameSpeakerInFolder(folder: string, from: string, to: string): { map: Record<string, string>; transcriptText: string | null } {
-  const map = recordSpeakerRename(loadSpeakerMap(folder), from, to);
+  const jsonPath = path.join(folder, "transcript.json");
+  const txtPath = path.join(folder, "transcript.txt");
+  let data: unknown = null;
+  let segments: TranscriptSegment[] | null = null;
+  if (existsSync(jsonPath)) {
+    try {
+      data = JSON.parse(readFileSync(jsonPath, "utf8"));
+      segments = extractSegments(data);
+    } catch {
+      segments = null;
+    }
+  }
+
+  const existing = loadSpeakerMap(folder);
+  const key = resolveSpeakerKey(existing, from, segments ?? undefined);
+  const map = recordSpeakerRename(existing, from, to, key);
   saveSpeakerMap(folder, map);
-  const transcriptText = applySpeakerMapToFolder(folder);
+
+  if (!segments || !data) {
+    const transcriptText = applySpeakerMapToFolder(folder);
+    return { map, transcriptText };
+  }
+
+  const mapped = applyExplicitRename(applySpeakerMapToSegments(segments, map), from, to);
+  const next = replaceSegments(data, mapped);
+  writeFileSync(jsonPath, JSON.stringify(next, null, 2));
+  const transcriptText = flattenTranscript(mapped);
+  writeFileSync(txtPath, transcriptText);
+  mergeMapIntoMetadata(folder, map);
   return { map, transcriptText };
 }

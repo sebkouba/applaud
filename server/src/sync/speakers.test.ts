@@ -103,4 +103,53 @@ describe("applySpeakerMapToFolder", () => {
     expect(saved.data_result[0]?.speaker).toBe("Speaker 1");
     expect(saved.data_result[0]?.original_speaker).toBe("Speaker 1");
   });
+
+  it("does not rewrite a Plaud-provided display name when another speaker is renamed", () => {
+    const dir = tempDir();
+    const plaud = {
+      status: 0,
+      data_result: [
+        seg("Sebastian", "Sprecher 1", "One."),
+        seg("Sprecher 2", "Sprecher 2", "Two."),
+        seg("Sprecher 3", "Sprecher 3", "Three."),
+      ],
+    };
+    writeFileSync(path.join(dir, "transcript.json"), JSON.stringify(plaud, null, 2));
+    writeFileSync(
+      path.join(dir, "transcript.txt"),
+      "[00:00] Sebastian: One.\n\n[00:00] Sprecher 2: Two.\n\n[00:00] Sprecher 3: Three.",
+    );
+
+    const renamed = renameSpeakerInFolder(dir, "Sprecher 2", "Patrick");
+    expect(renamed.map).toEqual({ "Sprecher 2": "Patrick" });
+    const after = JSON.parse(readFileSync(path.join(dir, "transcript.json"), "utf8")) as typeof plaud;
+    expect(after.data_result.map((s) => s.speaker)).toEqual(["Sebastian", "Patrick", "Sprecher 3"]);
+    expect(after.data_result.map((s) => s.original_speaker)).toEqual(["Sprecher 1", "Sprecher 2", "Sprecher 3"]);
+    expect(renamed.transcriptText).toContain("Sebastian:");
+    expect(renamed.transcriptText).toContain("Patrick:");
+    expect(renamed.transcriptText).not.toContain("Sprecher 1:");
+    expect(renamed.transcriptText).not.toContain("Sprecher 2:");
+
+    // A Plaud resync that still includes the embedding name must keep it.
+    writeFileSync(path.join(dir, "transcript.json"), JSON.stringify(plaud, null, 2));
+    writeFileSync(
+      path.join(dir, "transcript.txt"),
+      "[00:00] Sebastian: One.\n\n[00:00] Sprecher 2: Two.\n\n[00:00] Sprecher 3: Three.",
+    );
+    const resynced = applySpeakerMapToFolder(dir);
+    const again = JSON.parse(readFileSync(path.join(dir, "transcript.json"), "utf8")) as typeof plaud;
+    expect(again.data_result.map((s) => s.speaker)).toEqual(["Sebastian", "Patrick", "Sprecher 3"]);
+    expect(resynced).toContain("Sebastian:");
+    expect(resynced).toContain("Patrick:");
+    expect(resynced).not.toContain("Sprecher 1:");
+
+    const reverted = renameSpeakerInFolder(dir, "Patrick", "Sprecher 2");
+    expect(reverted.map).toEqual({});
+    const back = JSON.parse(readFileSync(path.join(dir, "transcript.json"), "utf8")) as typeof plaud;
+    expect(back.data_result.map((s) => s.speaker)).toEqual(["Sebastian", "Sprecher 2", "Sprecher 3"]);
+    expect(reverted.transcriptText).toContain("Sebastian:");
+    expect(reverted.transcriptText).toContain("Sprecher 2:");
+    expect(reverted.transcriptText).not.toContain("Patrick:");
+    expect(reverted.transcriptText).not.toContain("Sprecher 1:");
+  });
 });
