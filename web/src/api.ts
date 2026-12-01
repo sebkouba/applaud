@@ -5,6 +5,8 @@ import type {
   RecordingsListResponse,
   RecordingDetail,
   RenameSpeakerResponse,
+  BulkRecordingsResponse,
+  HiddenFilter,
   SyncStatusResponse,
   SetupStatusResponse,
   WebhookTestResponse,
@@ -88,13 +90,29 @@ export const api = {
       method: "POST",
       body: "{}",
     }),
-  listRecordings: (params: { limit?: number; offset?: number; search?: string } = {}) => {
+  listRecordings: (params: { limit?: number; offset?: number; search?: string; hidden?: HiddenFilter } = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.offset) qs.set("offset", String(params.offset));
     if (params.search) qs.set("search", params.search);
+    if (params.hidden) qs.set("hidden", params.hidden);
     return jsonFetch<RecordingsListResponse>(`/api/recordings?${qs.toString()}`);
   },
+  hideRecordings: (ids: string[]) =>
+    jsonFetch<{ ok: boolean; updated: number }>("/api/recordings/bulk/hide", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  unhideRecordings: (ids: string[]) =>
+    jsonFetch<{ ok: boolean; updated: number }>("/api/recordings/bulk/unhide", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  bulkDeleteRecordings: (ids: string[]) =>
+    jsonFetch<BulkRecordingsResponse>("/api/recordings/bulk/delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
   listTrashRecordings: (params: { limit?: number; offset?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));

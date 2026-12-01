@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api.js";
@@ -100,30 +100,142 @@ function RecordingIcon({ isTrash }: { isTrash: boolean }): JSX.Element {
 export function Dashboard(): JSX.Element {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState<"hide" | "unhide" | "delete" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const list = useQuery({
-    queryKey: ["recordings", { search }],
-    queryFn: () => api.listRecordings({ limit: 200, search: search || undefined }),
+    queryKey: ["recordings", { search, showHidden }],
+    queryFn: () =>
+      api.listRecordings({
+        limit: 200,
+        search: search || undefined,
+        hidden: showHidden ? "only" : "exclude",
+      }),
   });
+  const cfg = useQuery({
+    queryKey: ["config"],
+    queryFn: () => api.config(),
+  });
+  const cascade = cfg.data?.config.deleteCascadesToPlaud === true;
   const [triggering, setTriggering] = useState(false);
+
+  const items = list.data?.items ?? [];
+  const visibleIds = useMemo(() => items.map((r) => r.id), [items]);
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
+  const someSelected = visibleIds.some((id) => selected.has(id)) && !allSelected;
+  const selectedInView = visibleIds.filter((id) => selected.has(id));
+
+  const toggleOne = (id: string, on: boolean): void => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const toggleAll = (on: boolean): void => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of visibleIds) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  const refreshLists = async (): Promise<void> => {
+    await qc.invalidateQueries({ queryKey: ["recordings"] });
+    await qc.invalidateQueries({ queryKey: ["recordings-trash"] });
+    await qc.invalidateQueries({ queryKey: ["sync-status"] });
+  };
 
   const triggerSync = async (): Promise<void> => {
     setTriggering(true);
     try {
       await api.syncTrigger();
-      await qc.invalidateQueries({ queryKey: ["recordings"] });
-      await qc.invalidateQueries({ queryKey: ["sync-status"] });
+      await refreshLists();
     } finally {
       setTriggering(false);
     }
   };
 
+  const runHide = async (): Promise<void> => {
+    if (selectedInView.length === 0) return;
+    setBusy("hide");
+    setActionError(null);
+    try {
+      await api.hideRecordings(selectedInView);
+      setSelected(new Set());
+      await refreshLists();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Hide failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runUnhide = async (): Promise<void> => {
+    if (selectedInView.length === 0) return;
+    setBusy("unhide");
+    setActionError(null);
+    try {
+      await api.unhideRecordings(selectedInView);
+      setSelected(new Set());
+      await refreshLists();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unhide failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runDelete = async (): Promise<void> => {
+    if (selectedInView.length === 0) return;
+    const n = selectedInView.length;
+    const names = items.filter((r) => selected.has(r.id)).map((r) => r.filename);
+    const preview = names.slice(0, 5).join("\n");
+    const extra = names.length > 5 ? `\n…and ${names.length - 5} more` : "";
+    const cascadeNote = cascade
+      ? "\n\nPlaud cascade is ON: each file will also be moved to Plaud's trash (recoverable there). This is not a permanent Plaud delete. The Plaud 4.0 fallback has not been live-verified on this install. If the Plaud call fails, the local copy is left in place."
+      : "\n\nPlaud cascade is OFF: files stay in your Plaud library. You can enable “Also delete in Plaud when deleting here” in Settings.";
+    const ok = confirm(
+      `Delete ${n} recording${n === 1 ? "" : "s"} from this computer?\n\n` +
+        `${preview}${extra}\n\n` +
+        "This permanently removes the local folder (audio and text). Applaud will not re-download these items. Existing vault notes are left alone.\n" +
+        cascadeNote,
+    );
+    if (!ok) return;
+    setBusy("delete");
+    setActionError(null);
+    try {
+      const result = await api.bulkDeleteRecordings(selectedInView);
+      const failed = result.results.filter((r) => !r.ok);
+      if (failed.length > 0) {
+        setActionError(
+          failed
+            .map((r) => `${r.id}: ${r.error ?? "failed"}`)
+            .join("\n"),
+        );
+      }
+      setSelected(new Set());
+      await refreshLists();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div>
-      {/* Page Header */}
       <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div className="space-y-2">
           <h1 className="text-5xl font-black leading-none tracking-tighter text-on-surface" style={{ fontWeight: 900 }}>
-            Recordings
+            {showHidden ? "Hidden recordings" : "Recordings"}
           </h1>
           <p className="text-on-surface-variant font-label text-sm tracking-wide uppercase">
             {list.data?.total ?? "…"} items total
@@ -135,7 +247,20 @@ export function Dashboard(): JSX.Element {
             )}
           </p>
         </div>
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="flex items-center gap-3 w-full md:w-auto flex-wrap justify-end">
+          <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-on-surface">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
+              checked={showHidden}
+              onChange={(e) => {
+                setShowHidden(e.target.checked);
+                setSelected(new Set());
+                setActionError(null);
+              }}
+            />
+            Show hidden
+          </label>
           <div className="relative flex-grow md:w-64">
             <svg
               className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
@@ -167,6 +292,63 @@ export function Dashboard(): JSX.Element {
         </div>
       </header>
 
+      {list.data && list.data.items.length > 0 && (
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-on-surface">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
+              checked={allSelected}
+              ref={(el) => {
+                if (el) el.indeterminate = someSelected;
+              }}
+              onChange={(e) => toggleAll(e.target.checked)}
+            />
+            Select all
+            {selectedInView.length > 0 && (
+              <span className="text-on-surface-variant font-label text-xs uppercase tracking-wider">
+                {selectedInView.length} selected
+              </span>
+            )}
+          </label>
+          {selectedInView.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {showHidden ? (
+                <button
+                  type="button"
+                  className="btn-primary py-2 px-4 text-sm"
+                  disabled={busy !== null}
+                  onClick={() => void runUnhide()}
+                >
+                  {busy === "unhide" ? "Unhiding…" : "Unhide"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-ghost py-2 px-4 text-sm border border-outline-variant/40 rounded-lg"
+                  disabled={busy !== null}
+                  onClick={() => void runHide()}
+                >
+                  {busy === "hide" ? "Hiding…" : "Hide"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="px-4 py-2 text-sm rounded-lg border border-error/30 text-error font-semibold hover:bg-error/10 transition-colors disabled:opacity-50"
+                disabled={busy !== null}
+                onClick={() => void runDelete()}
+              >
+                {busy === "delete" ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {actionError && (
+        <p className="mb-4 text-sm text-error whitespace-pre-wrap">{actionError}</p>
+      )}
+
       {list.isLoading && <p className="text-on-surface-variant">loading…</p>}
       {list.error && (
         <p className="text-error">Failed to load recordings: {String(list.error)}</p>
@@ -174,44 +356,57 @@ export function Dashboard(): JSX.Element {
 
       {list.data && list.data.items.length === 0 && (
         <div className="card flex flex-col items-center justify-center p-12 text-center">
-          <p className="text-on-surface">No recordings yet.</p>
+          <p className="text-on-surface">{showHidden ? "No hidden recordings." : "No recordings yet."}</p>
           <p className="mt-1 text-sm text-on-surface-variant">
-            Click <span className="font-medium">Sync now</span> or wait for the next poll
-            cycle.
+            {showHidden
+              ? "Hidden items will show up here. Unhide puts them back on the main list."
+              : "Click Sync now or wait for the next poll cycle."}
           </p>
         </div>
       )}
 
-      {/* Recordings Grid */}
       {list.data && list.data.items.length > 0 && (
         <div className="grid gap-3">
           {list.data.items.map((r: RecordingRow) => (
-            <Link
+            <div
               key={r.id}
-              to={`/recordings/${r.id}`}
               className="group bg-surface-container hover:bg-surface-container-high transition-all duration-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden"
             >
-              {/* Hover glow */}
-              <div className="absolute inset-0 bg-gradient-to-r from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="relative flex items-center gap-4">
-                <RecordingIcon isTrash={r.isTrash} />
-                <div>
-                  <h3 className="text-base font-bold text-on-surface leading-tight group-hover:text-primary transition-colors">
-                    {r.filename}
-                  </h3>
-                  <div className="mt-1 flex items-center gap-3 font-label text-[11px] tracking-wider text-on-surface-variant uppercase">
-                    <span>{formatDate(r.startTime)}</span>
-                    <span className="w-1 h-1 rounded-full bg-outline-variant" />
-                    <span>{formatDuration(r.durationMs)}</span>
-                    <span className="w-1 h-1 rounded-full bg-outline-variant" />
-                    <span>{(r.filesizeBytes / 1024 / 1024).toFixed(1)} MB</span>
+              <div className="absolute inset-0 bg-gradient-to-r from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
+              <div className="relative flex items-center gap-4 min-w-0">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary shrink-0"
+                  checked={selected.has(r.id)}
+                  onChange={(e) => toggleOne(r.id, e.target.checked)}
+                  aria-label={`Select ${r.filename}`}
+                  onClick={(e) => e.stopPropagation()}
+                />
+                <Link to={`/recordings/${r.id}`} className="flex items-center gap-4 min-w-0">
+                  <RecordingIcon isTrash={r.isTrash} />
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-on-surface leading-tight group-hover:text-primary transition-colors truncate">
+                      {r.filename}
+                      {r.userHiddenAt ? (
+                        <span className="ml-2 align-middle text-[10px] font-label uppercase tracking-widest text-on-surface-variant">
+                          Hidden
+                        </span>
+                      ) : null}
+                    </h3>
+                    <div className="mt-1 flex items-center gap-3 font-label text-[11px] tracking-wider text-on-surface-variant uppercase">
+                      <span>{formatDate(r.startTime)}</span>
+                      <span className="w-1 h-1 rounded-full bg-outline-variant" />
+                      <span>{formatDuration(r.durationMs)}</span>
+                      <span className="w-1 h-1 rounded-full bg-outline-variant" />
+                      <span>{(r.filesizeBytes / 1024 / 1024).toFixed(1)} MB</span>
+                    </div>
                   </div>
-                </div>
+                </Link>
               </div>
               <div className="relative">
                 <StatusDots row={r} />
               </div>
-            </Link>
+            </div>
           ))}
         </div>
       )}

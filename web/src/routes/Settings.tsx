@@ -31,6 +31,7 @@ export function Settings(): JSX.Element {
   const [showSecret, setShowSecret] = useState(false);
   const [pollMinutes, setPollMinutes] = useState(10);
   const [importPlaudDeleted, setImportPlaudDeleted] = useState(false);
+  const [deleteCascadesToPlaud, setDeleteCascadesToPlaud] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<null | { ok: boolean; message: string }>(null);
@@ -47,6 +48,7 @@ export function Settings(): JSX.Element {
     setShowSecret(false);
     setPollMinutes(c.pollIntervalMinutes);
     setImportPlaudDeleted(c.importPlaudDeleted ?? false);
+    setDeleteCascadesToPlaud(c.deleteCascadesToPlaud ?? false);
     setDirty(false);
   }, [cfg.data]);
 
@@ -70,6 +72,7 @@ export function Settings(): JSX.Element {
         webhook,
         pollIntervalMinutes: pollMinutes,
         importPlaudDeleted,
+        deleteCascadesToPlaud,
       });
       await qc.invalidateQueries({ queryKey: ["config"] });
       await qc.invalidateQueries({ queryKey: ["recordings"] });
@@ -423,6 +426,26 @@ export function Settings(): JSX.Element {
             }}
           />
           <span className="text-sm font-medium text-on-surface">Import recordings deleted in Plaud</span>
+        </label>
+        <label className="flex items-start gap-3 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary shrink-0"
+            checked={deleteCascadesToPlaud}
+            onChange={(e) => {
+              setDeleteCascadesToPlaud(e.target.checked);
+              setDirty(true);
+            }}
+          />
+          <span className="text-sm text-on-surface">
+            <span className="font-medium">Also delete in Plaud when deleting here</span>
+            <span className="block mt-1 text-on-surface-variant font-normal">
+              Off by default. When on, Applaud moves the file to Plaud&apos;s trash (recoverable there)
+              instead of permanently deleting it in Plaud. This uses unofficial endpoints; the legacy
+              trash API is well documented, but the Plaud 4.0 fallback has not been live-verified
+              on this install. Existing vault notes are never deleted.
+            </span>
+          </span>
         </label>
       </section>
 
