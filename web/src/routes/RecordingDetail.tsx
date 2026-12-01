@@ -61,6 +61,10 @@ function parseTranscript(raw: string): TranscriptBlock[] {
   return blocks;
 }
 
+// Summaries come from Plaud. Remote images would load from arbitrary hosts
+// (tracking pixels), so they are dropped rather than rendered.
+const SUMMARY_DISALLOWED = ["img"];
+
 const SPEAKER_COLORS = [
   "#00c7ae", "#a3e635", "#ffbe9c", "#818cf8", "#fb7185", "#fbbf24",
   "#38bdf8", "#a78bfa", "#34d399", "#fb923c", "#94a3b8", "#fda4af",
@@ -402,7 +406,7 @@ export function RecordingDetailPage(): JSX.Element {
                 </div>
                 <div className="overflow-hidden relative" style={{ maxHeight: "50vh" }}>
                   <div className="prose prose-sm prose-invert max-w-none text-sm leading-relaxed text-on-surface [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-on-surface [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-on-surface [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-on-surface [&_p]:text-on-surface-variant [&_li]:text-on-surface-variant [&_strong]:text-on-surface [&_a]:text-primary [&_ul]:space-y-1 [&_ol]:space-y-1">
-                    <Markdown>{summaryMarkdownDisplay}</Markdown>
+                    <Markdown disallowedElements={SUMMARY_DISALLOWED}>{summaryMarkdownDisplay}</Markdown>
                   </div>
                   {/* Fade overlay at bottom */}
                   <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-surface-container-high to-transparent pointer-events-none" />
@@ -438,7 +442,7 @@ export function RecordingDetailPage(): JSX.Element {
                     </div>
                     <div className="overflow-y-auto p-6" style={{ maxHeight: "calc(90vh - 73px)" }}>
                       <div className="prose prose-sm prose-invert max-w-none text-sm leading-relaxed text-on-surface [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-on-surface [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-on-surface [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-on-surface [&_p]:text-on-surface-variant [&_li]:text-on-surface-variant [&_strong]:text-on-surface [&_a]:text-primary [&_ul]:space-y-1 [&_ol]:space-y-1">
-                        <Markdown>{summaryMarkdownDisplay}</Markdown>
+                        <Markdown disallowedElements={SUMMARY_DISALLOWED}>{summaryMarkdownDisplay}</Markdown>
                       </div>
                     </div>
                   </div>
