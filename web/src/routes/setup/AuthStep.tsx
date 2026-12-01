@@ -10,9 +10,6 @@ type DetectState =
       email?: string;
       browser?: string;
       profile?: string;
-      token?: string;
-      ut?: string;
-      urt?: string;
     }
   | { kind: "notfound" }
   // Windows: auto-detection isn't supported, so we skip straight to manual paste.
@@ -52,10 +49,8 @@ export function AuthStep({
         if (r.autoDetectSupported === false) {
           // Windows: no on-disk detection — go straight to manual paste.
           setDetect({ kind: "unsupported" });
-        } else if (r.found && r.authMode === "first_party" && r.ut && r.urt) {
-          setDetect({ kind: "found", authMode: "first_party", browser: r.browser, profile: r.profile, ut: r.ut, urt: r.urt });
-        } else if (r.found && r.token) {
-          setDetect({ kind: "found", authMode: "legacy", email: r.email, browser: r.browser, profile: r.profile, token: r.token });
+        } else if (r.found) {
+          setDetect({ kind: "found", authMode: r.authMode ?? "legacy", email: r.email, browser: r.browser, profile: r.profile });
         } else if (r.error) {
           setDetect({ kind: "error", message: r.error });
         } else {
@@ -70,17 +65,9 @@ export function AuthStep({
     else { setDetect({ kind: "error", message: r.error ?? "token validation failed" }); }
   };
 
-  const accept = async (token: string, email?: string): Promise<void> => {
+  const acceptDetected = async (): Promise<void> => {
     try {
-      acceptResult(await api.authAccept(token, email));
-    } catch (err) {
-      setDetect({ kind: "error", message: err instanceof Error ? err.message : String(err) });
-    }
-  };
-
-  const acceptCookies = async (ut: string, urt: string): Promise<void> => {
-    try {
-      acceptResult(await api.authAcceptCookies(ut, urt));
+      acceptResult(await api.authAcceptDetected());
     } catch (err) {
       setDetect({ kind: "error", message: err instanceof Error ? err.message : String(err) });
     }
@@ -208,13 +195,7 @@ export function AuthStep({
             <div className="mt-4 flex gap-2">
               <button
                 className="btn-primary"
-                onClick={() =>
-                  detect.authMode === "first_party" && detect.ut && detect.urt
-                    ? void acceptCookies(detect.ut, detect.urt)
-                    : detect.token
-                      ? void accept(detect.token, detect.email)
-                      : undefined
-                }
+                onClick={() => void acceptDetected()}
                 disabled={accepted}
               >
                 Use this session

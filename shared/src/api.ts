@@ -12,11 +12,7 @@ export interface AuthDetectResponse {
   autoDetectSupported?: boolean;
   /** Which credential model was detected: legacy `tokenstr` vs first-party cookies. */
   authMode?: "legacy" | "first_party";
-  /** Legacy only: the detected bearer JWT. */
-  token?: string;
-  /** First-party only: the detected `pld_ut` / `pld_urt` cookie pair. */
-  ut?: string;
-  urt?: string;
+  /** Detected credentials stay on the server; confirm them with POST /api/auth/accept-detected. */
   profile?: string;
   browser?: string;
   email?: string;

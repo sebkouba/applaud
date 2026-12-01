@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { detectSession, autoDetectSupported } from "../auth/detect.js";
+import { detectSession, autoDetectSupported, type DetectedSession } from "../auth/detect.js";
 import { startBrowserWatch, subscribeWatch } from "../auth/browser-watch.js";
 import { plaudFetch, PlaudAuthError, resolveRegionFromDomain } from "../plaud/client.js";
 import { bootstrapFirstPartySession } from "../plaud/first-party.js";
@@ -76,7 +76,11 @@ async function validateToken(token: string): Promise<AuthValidateResponse & { re
   }
 }
 
+/** The last session found by /detect, waiting for the user to confirm it. */
+let pendingDetected: DetectedSession | null = null;
+
 authRouter.post("/detect", async (_req, res) => {
+  pendingDetected = null;
   // On Windows we can't read the on-disk session (DPAPI / App-Bound encryption),
   // so skip the scan entirely and tell the client to go straight to manual paste.
   if (!autoDetectSupported()) {
@@ -91,24 +95,16 @@ authRouter.post("/detect", async (_req, res) => {
       res.json(r);
       return;
     }
-    const r: AuthDetectResponse =
-      found.kind === "legacy"
-        ? {
-            found: true,
-            authMode: "legacy",
-            token: found.token,
-            profile: found.profile,
-            browser: found.browser,
-            email: found.email ?? undefined,
-          }
-        : {
-            found: true,
-            authMode: "first_party",
-            ut: found.ut,
-            urt: found.urt,
-            profile: found.profile,
-            browser: found.browser,
-          };
+    // Keep the credentials on the server. The browser only learns where the
+    // session came from and confirms it via POST /accept-detected.
+    pendingDetected = found;
+    const r: AuthDetectResponse = {
+      found: true,
+      authMode: found.kind,
+      profile: found.profile,
+      browser: found.browser,
+      ...(found.kind === "legacy" && found.email ? { email: found.email } : {}),
+    };
     res.json(r);
   } catch (err) {
     logger.error({ err }, "auth detect failed");
@@ -150,6 +146,34 @@ async function acceptFirstParty(
   res.json({ ok: true, email: result.email, exp: result.patch.tokenExp ?? undefined });
 }
 
+async function acceptLegacy(
+  jwt: string,
+  emailHint: string | null,
+  res: import("express").Response,
+): Promise<void> {
+  const { email: jwtEmail, exp, region: jwtRegion } = parseJwt(jwt);
+  if (jwtRegion) updateConfig({ plaudRegion: jwtRegion });
+
+  const v = await validateToken(jwt);
+  if (!v.ok) {
+    res.status(400).json({ ok: false, error: v.error });
+    return;
+  }
+  // Use the region that actually worked, not necessarily the JWT claim.
+  const effectiveRegion = v.resolvedRegion ?? loadConfig().plaudRegion ?? jwtRegion;
+  // Prefer client-provided email (comes from LevelDB scan in the detect flow);
+  // fall back to anything the JWT itself carries.
+  const email = emailHint ?? jwtEmail ?? null;
+  updateConfig({
+    authMode: "legacy",
+    token: jwt,
+    tokenExp: exp,
+    tokenEmail: email,
+    plaudRegion: effectiveRegion,
+  });
+  res.json({ ok: true, email, exp });
+}
+
 authRouter.post("/accept", async (req, res) => {
   const parsed = AcceptSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -179,30 +203,21 @@ authRouter.post("/accept", async (req, res) => {
     res.status(400).json({ error: "no JWT found in the provided string" });
     return;
   }
-  // Extract region from JWT and store it before validation so plaudFetch
-  // hits the correct regional API endpoint. If validation discovers a
-  // different region (via Plaud's -302 redirect), that takes precedence.
-  const { email: jwtEmail, exp, region: jwtRegion } = parseJwt(jwt);
-  if (jwtRegion) updateConfig({ plaudRegion: jwtRegion });
+  await acceptLegacy(jwt, parsed.data.email ?? null, res);
+});
 
-  const v = await validateToken(jwt);
-  if (!v.ok) {
-    res.status(400).json({ ok: false, error: v.error });
+authRouter.post("/accept-detected", async (_req, res) => {
+  const s = pendingDetected;
+  if (!s) {
+    res.status(400).json({ ok: false, error: "no detected session — run detection again" });
     return;
   }
-  // Use the region that actually worked, not necessarily the JWT claim.
-  const effectiveRegion = v.resolvedRegion ?? loadConfig().plaudRegion ?? jwtRegion;
-  // Prefer client-provided email (comes from LevelDB scan in the detect flow);
-  // fall back to anything the JWT itself carries.
-  const email = parsed.data.email ?? jwtEmail ?? null;
-  updateConfig({
-    authMode: "legacy",
-    token: jwt,
-    tokenExp: exp,
-    tokenEmail: email,
-    plaudRegion: effectiveRegion,
-  });
-  res.json({ ok: true, email, exp });
+  pendingDetected = null;
+  if (s.kind === "first_party") {
+    await acceptFirstParty(s.ut, s.urt, res);
+    return;
+  }
+  await acceptLegacy(s.token, s.email, res);
 });
 
 authRouter.post("/validate", async (req, res) => {

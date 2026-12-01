@@ -62,6 +62,12 @@ export const api = {
         body: JSON.stringify({ ut, urt }),
       },
     ),
+  /** Confirm the session found by authDetect; the server already holds its tokens. */
+  authAcceptDetected: () =>
+    jsonFetch<{ ok: boolean; email?: string; exp?: number; error?: string }>(
+      "/api/auth/accept-detected",
+      { method: "POST", body: "{}" },
+    ),
   authValidate: (token: string) =>
     jsonFetch<AuthValidateResponse>("/api/auth/validate", {
       method: "POST",
