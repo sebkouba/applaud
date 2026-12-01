@@ -4,6 +4,7 @@ import type {
   ConfigResponse,
   RecordingsListResponse,
   RecordingDetail,
+  RenameSpeakerResponse,
   SyncStatusResponse,
   SetupStatusResponse,
   WebhookTestResponse,
@@ -102,11 +103,16 @@ export const api = {
   },
   syncBlocklist: () => jsonFetch<SyncBlocklistResponse>("/api/recordings/sync-blocklist"),
   recordingDetail: (id: string) =>
-    jsonFetch<{ recording: RecordingDetail; mediaBase: string }>(`/api/recordings/${id}`),
+    jsonFetch<{ recording: RecordingDetail; mediaBase: string }>(`/api/recordings/${encodeURIComponent(id)}`),
   deleteRecording: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/recordings/${id}`, { method: "DELETE" }),
   restoreRecording: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/recordings/${id}/restore`, { method: "POST", body: "{}" }),
+  renameSpeaker: (id: string, from: string, to: string) =>
+    jsonFetch<RenameSpeakerResponse>(`/api/recordings/${encodeURIComponent(id)}/speakers`, {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    }),
   purgeRecordingFromTrash: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/recordings/${id}/purge`, { method: "POST", body: "{}" }),
   clearSyncIgnore: () =>

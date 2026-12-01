@@ -357,6 +357,7 @@ export function RecordingDetailPage(): JSX.Element {
           {/* Transcript */}
           {r.transcriptText ? (
             <TranscriptCard
+              recordingId={r.id}
               text={r.transcriptText}
               currentTime={currentTime}
               transcriptRef={transcriptRef}
@@ -472,20 +473,71 @@ export function RecordingDetailPage(): JSX.Element {
 // --- Transcript card with search ---
 
 function TranscriptCard({
+  recordingId,
   text,
   currentTime,
   transcriptRef,
   blockRefs,
   onSeek,
 }: {
+  recordingId: string;
   text: string;
   currentTime: number;
   transcriptRef: React.RefObject<HTMLDivElement | null>;
   blockRefs: React.MutableRefObject<Map<number, HTMLDivElement>>;
   onSeek: (seconds: number) => void;
 }): JSX.Element {
+  const qc = useQueryClient();
   const blocks = useMemo(() => parseTranscript(text), [text]);
   const speakerMap = useMemo(() => new Map<string, string>(), []);
+  const [editingSpeaker, setEditingSpeaker] = useState<string | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  const skipRenameBlur = useRef(false);
+
+  const startRename = (speaker: string, index: number, e: React.MouseEvent): void => {
+    e.stopPropagation();
+    skipRenameBlur.current = false;
+    setEditingSpeaker(speaker);
+    setEditingIndex(index);
+    setDraftName(speaker);
+    setRenameError(null);
+  };
+
+  const cancelRename = (): void => {
+    skipRenameBlur.current = true;
+    setEditingSpeaker(null);
+    setEditingIndex(null);
+    setDraftName("");
+    setRenameError(null);
+  };
+
+  const saveRename = async (): Promise<void> => {
+    if (!editingSpeaker) return;
+    const next = draftName.trim();
+    if (!next) {
+      setRenameError("Name cannot be empty");
+      return;
+    }
+    if (next === editingSpeaker) {
+      cancelRename();
+      return;
+    }
+    setSavingName(true);
+    setRenameError(null);
+    try {
+      await api.renameSpeaker(recordingId, editingSpeaker, next);
+      await qc.invalidateQueries({ queryKey: ["recording", recordingId] });
+      await qc.invalidateQueries({ queryKey: ["recordings"] });
+      cancelRename();
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -641,6 +693,9 @@ function TranscriptCard({
         )}
         </div>
       </div>
+      {renameError ? (
+        <p className="px-6 pt-2 text-xs text-error">{renameError}</p>
+      ) : null}
 
       {/* Transcript body */}
       <div ref={transcriptRef as React.RefObject<HTMLDivElement>} className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -659,7 +714,38 @@ function TranscriptCard({
             >
               <div className="w-20 shrink-0 text-right">
                 <p className="text-[10px] font-label text-on-surface-variant/60 leading-tight">{block.timestamp}</p>
-                <p className="text-xs font-bold tracking-tight mt-1 uppercase" style={{ color }}>{block.speaker}</p>
+                {editingIndex === i && editingSpeaker === block.speaker ? (
+                  <input
+                    autoFocus
+                    disabled={savingName}
+                    value={draftName}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onBlur={() => { if (skipRenameBlur.current) { skipRenameBlur.current = false; return; } void saveRename(); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        (e.target as HTMLInputElement).blur();
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelRename();
+                      }
+                    }}
+                    className="mt-1 w-full input py-0.5 px-1 text-xs font-bold tracking-tight uppercase text-right"
+                    style={{ color }}
+                    aria-label="Rename speaker"
+                  />
+                ) : (
+                  <p
+                    className="text-xs font-bold tracking-tight mt-1 uppercase cursor-text hover:underline decoration-dotted underline-offset-2"
+                    style={{ color }}
+                    title="Click to rename speaker"
+                    onClick={(e) => startRename(block.speaker, i, e)}
+                  >
+                    {block.speaker}
+                  </p>
+                )}
               </div>
               <div className="flex-1">
                 <p className={`text-on-surface leading-relaxed text-base ${isActive && !searchQuery ? "font-medium" : ""}`}>

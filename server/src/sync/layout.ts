@@ -35,6 +35,7 @@ export interface RecordingPaths {
   transcriptTxtPath: string;
   summaryMdPath: string;
   metadataPath: string;
+  speakersPath: string;
 }
 
 export function recordingPaths(
@@ -49,6 +50,7 @@ export function recordingPaths(
     transcriptTxtPath: path.join(dir, "transcript.txt"),
     summaryMdPath: path.join(dir, "summary.md"),
     metadataPath: path.join(dir, "metadata.json"),
+    speakersPath: path.join(dir, "speakers.json"),
   };
 }
 

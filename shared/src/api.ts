@@ -125,3 +125,15 @@ export interface RecordingsDirValidateResponse {
   freeBytes?: number;
   error?: string;
 }
+
+export interface RenameSpeakerRequest {
+  from: string;
+  to: string;
+}
+
+export interface RenameSpeakerResponse {
+  ok: boolean;
+  transcriptText: string | null;
+  speakers: Record<string, string>;
+  error?: string;
+}

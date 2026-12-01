@@ -1,0 +1,171 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { flattenTranscript, type TranscriptSegment } from "../plaud/transcript.js";
+
+export const SPEAKERS_FILE = "speakers.json";
+
+export interface SpeakerMapFile {
+  version: 1;
+  /** Maps a Plaud-original speaker label to the local display name. */
+  renames: Record<string, string>;
+}
+
+export function speakersFilePath(folder: string): string {
+  return path.join(folder, SPEAKERS_FILE);
+}
+
+export function loadSpeakerMap(folder: string): Record<string, string> {
+  const p = speakersFilePath(folder);
+  if (!existsSync(p)) return {};
+  try {
+    const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<SpeakerMapFile> & Record<string, string>;
+    if (raw && typeof raw === "object" && raw.renames && typeof raw.renames === "object") {
+      return { ...raw.renames };
+    }
+    // Tolerate a bare { "Speaker 1": "Ada" } map.
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (k === "version" || k === "renames") continue;
+      if (typeof v === "string" && v.length > 0) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveSpeakerMap(folder: string, renames: Record<string, string>): void {
+  const cleaned: Record<string, string> = {};
+  for (const [k, v] of Object.entries(renames)) {
+    const from = k.trim();
+    const to = v.trim();
+    if (!from || !to || from === to) continue;
+    cleaned[from] = to;
+  }
+  const payload: SpeakerMapFile = { version: 1, renames: cleaned };
+  writeFileSync(speakersFilePath(folder), JSON.stringify(payload, null, 2), { mode: 0o644 });
+}
+
+/** Record a rename, chaining through previous local names back to the Plaud original. */
+export function recordSpeakerRename(
+  existing: Record<string, string>,
+  from: string,
+  to: string,
+): Record<string, string> {
+  const src = from.trim();
+  const dest = to.trim();
+  const next = { ...existing };
+  if (!src || !dest) return next;
+
+  let found = false;
+  for (const [original, current] of Object.entries(next)) {
+    if (original === src || current === src) {
+      if (dest === original) {
+        delete next[original];
+      } else {
+        next[original] = dest;
+      }
+      found = true;
+    }
+  }
+  if (!found) {
+    if (src !== dest) next[src] = dest;
+  }
+  return next;
+}
+
+export function lookupMappedSpeaker(
+  map: Record<string, string>,
+  speaker: string,
+  originalSpeaker?: string,
+): string {
+  const original = (originalSpeaker || speaker).trim();
+  if (map[original]) return map[original];
+  if (map[speaker]) return map[speaker];
+  return speaker;
+}
+
+export function applySpeakerMapToSegments(
+  segments: TranscriptSegment[],
+  map: Record<string, string>,
+): TranscriptSegment[] {
+  if (Object.keys(map).length === 0) return segments;
+  return segments.map((s) => {
+    const mapped = lookupMappedSpeaker(map, s.speaker, s.original_speaker);
+    return mapped === s.speaker ? s : { ...s, speaker: mapped };
+  });
+}
+
+export function extractSegments(data: unknown): TranscriptSegment[] | null {
+  if (Array.isArray(data)) return data as TranscriptSegment[];
+  if (data && typeof data === "object") {
+    const rec = data as Record<string, unknown>;
+    if (Array.isArray(rec.data_result)) return rec.data_result as TranscriptSegment[];
+    if (Array.isArray(rec.segments)) return rec.segments as TranscriptSegment[];
+  }
+  return null;
+}
+
+export function replaceSegments(data: unknown, segments: TranscriptSegment[]): unknown {
+  if (Array.isArray(data)) return segments;
+  if (data && typeof data === "object") {
+    const rec = data as Record<string, unknown>;
+    if (Array.isArray(rec.data_result)) return { ...rec, data_result: segments };
+    if (Array.isArray(rec.segments)) return { ...rec, segments };
+    return { ...rec, data_result: segments };
+  }
+  return segments;
+}
+
+/** Apply a stored speaker map to transcript.json / transcript.txt and return the flattened text. */
+export function applySpeakerMapToFolder(folder: string): string | null {
+  const jsonPath = path.join(folder, "transcript.json");
+  const txtPath = path.join(folder, "transcript.txt");
+  const map = loadSpeakerMap(folder);
+  if (Object.keys(map).length === 0) {
+    if (!existsSync(txtPath)) return null;
+    try {
+      return readFileSync(txtPath, "utf8");
+    } catch {
+      return null;
+    }
+  }
+  if (!existsSync(jsonPath)) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(jsonPath, "utf8"));
+  } catch {
+    return null;
+  }
+  const segments = extractSegments(data);
+  if (!segments) return null;
+  const mapped = applySpeakerMapToSegments(segments, map);
+  const next = replaceSegments(data, mapped);
+  writeFileSync(jsonPath, JSON.stringify(next, null, 2));
+  const txt = flattenTranscript(mapped);
+  writeFileSync(txtPath, txt);
+  mergeMapIntoMetadata(folder, map);
+  return txt;
+}
+
+export function mergeMapIntoMetadata(folder: string, map: Record<string, string>): void {
+  const metaPath = path.join(folder, "metadata.json");
+  if (!existsSync(metaPath)) {
+    writeFileSync(metaPath, JSON.stringify({ applaud_speaker_map: map }, null, 2));
+    return;
+  }
+  try {
+    const raw = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+    raw.applaud_speaker_map = map;
+    writeFileSync(metaPath, JSON.stringify(raw, null, 2));
+  } catch {
+    /* leave metadata alone if it isn't JSON */
+  }
+}
+
+export function renameSpeakerInFolder(folder: string, from: string, to: string): { map: Record<string, string>; transcriptText: string | null } {
+  const map = recordSpeakerRename(loadSpeakerMap(folder), from, to);
+  saveSpeakerMap(folder, map);
+  const transcriptText = applySpeakerMapToFolder(folder);
+  return { map, transcriptText };
+}

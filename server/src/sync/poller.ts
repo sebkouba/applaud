@@ -34,6 +34,7 @@ import {
   setPlaudContentFlags,
 } from "./state.js";
 import { ensureRecordingFolder } from "./layout.js";
+import { applySpeakerMapToFolder } from "./speakers.js";
 import { fireWebhookForRecording } from "../webhook/post.js";
 import { emit } from "./events.js";
 import type { RecordingRow } from "@applaud/shared";
@@ -324,8 +325,8 @@ class Poller {
     const resp = await getTranscriptAndSummary(row.id);
     if (needTranscript && resp.data_result && resp.data_result.length > 0) {
       writeFileSync(paths.transcriptJsonPath, JSON.stringify(resp, null, 2));
-      const txtContent = flattenTranscript(resp.data_result);
-      writeFileSync(paths.transcriptTxtPath, txtContent);
+      writeFileSync(paths.transcriptTxtPath, flattenTranscript(resp.data_result));
+      const txtContent = applySpeakerMapToFolder(paths.folder) ?? flattenTranscript(resp.data_result);
       markTranscriptDownloaded(row.id, txtContent);
       wroteTranscript = true;
     }
@@ -362,8 +363,8 @@ class Poller {
         const { segments, summaryMd } = await fetchTranscriptFromContentList(detail.content_list);
         if (stillNeedTranscript && segments.length > 0) {
           writeFileSync(paths.transcriptJsonPath, JSON.stringify(segments, null, 2));
-          const txtContent = flattenTranscript(segments);
-          writeFileSync(paths.transcriptTxtPath, txtContent);
+          writeFileSync(paths.transcriptTxtPath, flattenTranscript(segments));
+          const txtContent = applySpeakerMapToFolder(paths.folder) ?? flattenTranscript(segments);
           markTranscriptDownloaded(row.id, txtContent);
           wroteTranscript = true;
         }

@@ -10,8 +10,11 @@ import {
   softDeleteRecording,
   restoreRecording,
   purgeSoftDeletedRecordingNow,
+  markTranscriptDownloaded,
 } from "../sync/state.js";
 import { loadConfig } from "../config.js";
+import { z } from "zod";
+import { renameSpeakerInFolder } from "../sync/speakers.js";
 import type { RecordingDetail } from "@applaud/shared";
 import { sanitizePlaudSummaryMarkdown } from "@applaud/shared";
 
@@ -75,6 +78,48 @@ recordingsRouter.post("/:id/purge", (req, res) => {
     return;
   }
   res.json({ ok: true });
+});
+
+const RenameSpeakerSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+
+recordingsRouter.post("/:id/speakers", (req, res) => {
+  const id = req.params.id;
+  if (!id) {
+    res.status(400).json({ error: "missing id" });
+    return;
+  }
+  const parsed = RenameSpeakerSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "from and to are required" });
+    return;
+  }
+  const row = getRecordingById(id);
+  if (!row) {
+    res.status(404).json({ error: "not found" });
+    return;
+  }
+  const cfg = loadConfig();
+  if (!cfg.recordingsDir || !row.folder) {
+    res.status(400).json({ error: "recording folder missing" });
+    return;
+  }
+  const folder = path.join(cfg.recordingsDir, row.folder);
+  if (!existsSync(folder)) {
+    res.status(404).json({ error: "recording folder missing" });
+    return;
+  }
+  const from = parsed.data.from.trim();
+  const to = parsed.data.to.trim();
+  if (!to) {
+    res.status(400).json({ error: "new name cannot be empty" });
+    return;
+  }
+  const { map, transcriptText } = renameSpeakerInFolder(folder, from, to);
+  if (transcriptText != null) markTranscriptDownloaded(id, transcriptText);
+  res.json({ ok: true, transcriptText, speakers: map });
 });
 
 recordingsRouter.get("/:id", (req, res) => {
